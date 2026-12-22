@@ -113,6 +113,15 @@ export const Navbar: React.FC<NavbarProps> = ({
             <span className="material-symbols-outlined text-[16px]">dashboard</span>
             Portal
           </Link>
+          <Link
+            to="/admin"
+            className={`px-3 py-2 rounded-full text-sm font-semibold transition-all flex items-center gap-1 ${
+              currentPath === '/admin' ? 'bg-[#171c21] text-white shadow-sm' : 'text-[#41493c] hover:text-[#171c21] hover:bg-[#f0f4fb]'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[16px]">admin_panel_settings</span>
+            Admin
+          </Link>
         </nav>
 
         {/* Right Action Icons & Controls */}
@@ -209,7 +218,7 @@ export const Navbar: React.FC<NavbarProps> = ({
                   {user.name}
                 </span>
                 <span className="text-[10px] text-[#2e6b1f] font-semibold">
-                  {user.role === 'VENDOR' ? 'Mitra Toko' : 'Client PIC'}
+                  {user.role === 'SUPER_ADMIN' ? 'Super Admin' : user.role === 'VENDOR' ? 'Mitra Toko' : 'Client PIC'}
                 </span>
               </Link>
               <button
@@ -314,6 +323,16 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <span className="material-symbols-outlined text-[18px]">dashboard</span>
             Portal Dashboard
+          </Link>
+          <Link
+            to="/admin"
+            onClick={() => setMobileMenuOpen(false)}
+            className={`px-4 py-2.5 rounded-xl text-sm font-semibold flex items-center gap-2 ${
+              currentPath === '/admin' ? 'bg-[#171c21] text-white' : 'text-[#41493c] hover:bg-[#f0f4fb]'
+            }`}
+          >
+            <span className="material-symbols-outlined text-[18px]">admin_panel_settings</span>
+            Super Admin
           </Link>
           {!user && (
             <div className="pt-2 border-t border-[#eaeef5] flex gap-2">

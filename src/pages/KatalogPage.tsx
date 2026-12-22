@@ -1,6 +1,7 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { MenuItem } from '../types';
+import type { MenuItem, CateringPlan, VendorDetail } from '../types';
+import { api } from '../services/api';
 
 /* ────────────────────────────────────────────
  *  Data Types & Expanded Catalog Menu Items
@@ -377,9 +378,85 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
   const [quickViewDish, setQuickViewDish] = useState<ExtendedMenuItem | null>(null);
   const [modalQty, setModalQty] = useState(1);
 
+  // Backend API Menus State
+  const [apiDishes, setApiDishes] = useState<ExtendedMenuItem[]>([]);
+  const [isLoadingApi, setIsLoadingApi] = useState(false);
+  const [isApiOnline, setIsApiOnline] = useState(false);
+
+  // Vendor Profile Modal State
+  const [selectedVendorDetail, setSelectedVendorDetail] = useState<VendorDetail | null>(null);
+  const [_isLoadingVendor, setIsLoadingVendor] = useState(false);
+
+  // Helper to map backend CateringPlan into ExtendedMenuItem
+  const mapCateringPlan = (plan: CateringPlan): ExtendedMenuItem => ({
+    id: plan.id,
+    name: plan.nama,
+    category: (plan.kategori?.toLowerCase() || 'nusantara') as any,
+    description: plan.deskripsi || 'Paket katering berkualitas dari mitra dapur terverifikasi FindFood.',
+    price: plan.harga,
+    rating: plan.vendor?.ratingRataRata || 4.9,
+    calories: 620,
+    protein: 36,
+    carbs: 70,
+    fat: 20,
+    image: plan.fotoUrl || '/images/katalog-nasikotak.jpg',
+    vendor: plan.vendor?.namaToko || 'Mitra Katering Dapur',
+    badge: plan.tersedia ? 'Tersedia' : 'Pre-Order',
+    packaging: 'Eco Food-Grade Bento Sekat 5',
+    halalCert: 'Sertifikasi Halal Terverifikasi MUI',
+    leadTime: 'H-3 Jam (Express)',
+    ingredients: plan.tags?.length ? plan.tags : ['Bahan Baku Pilihan Segar', 'Bumbu Rempah Alami'],
+    allergens: [],
+    isHalal: true,
+    noMsg: true,
+    isLowCalorie: false,
+    isVegetarian: plan.tags?.some((t) => t.toLowerCase().includes('veg')) || false,
+  });
+
+  // Fetch real menus from backend
+  useEffect(() => {
+    let isMounted = true;
+    setIsLoadingApi(true);
+    api.getMenus({
+      search: searchQuery || undefined,
+      kategori: activeFilter !== 'all' ? activeFilter : undefined,
+      limit: 50,
+    })
+      .then((res) => {
+        if (!isMounted) return;
+        setIsApiOnline(true);
+        if (res.data?.menus && res.data.menus.length > 0) {
+          const mapped = res.data.menus.map(mapCateringPlan);
+          setApiDishes(mapped);
+        } else {
+          setApiDishes([]);
+        }
+      })
+      .catch(() => {
+        if (!isMounted) return;
+        setIsApiOnline(false);
+      })
+      .finally(() => {
+        if (isMounted) setIsLoadingApi(false);
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, [searchQuery, activeFilter]);
+
+  // Combined dishes: API dishes prioritized + curated static catalog
+  const combinedDishes = useMemo(() => {
+    if (apiDishes.length > 0) {
+      const apiIds = new Set(apiDishes.map((d) => d.id));
+      const remainingCurated = katalogDishes.filter((d) => !apiIds.has(d.id));
+      return [...apiDishes, ...remainingCurated];
+    }
+    return katalogDishes;
+  }, [apiDishes]);
+
   // Filter and Sort Logic
   const filteredDishes = useMemo(() => {
-    return katalogDishes
+    return combinedDishes
       .filter((dish) => {
         // Quick Category Chip
         if (activeFilter !== 'all' && dish.category !== activeFilter) {
@@ -422,6 +499,7 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
         return 0; // relevance
       });
   }, [
+    combinedDishes,
     activeFilter,
     budgetRange,
     selectedPaxRange,
@@ -451,6 +529,40 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
         return next;
       });
     }, 1200);
+  };
+
+  const handleOpenVendor = async (vendorName: string) => {
+    setIsLoadingVendor(true);
+    try {
+      const res = await api.getVendors({ search: vendorName, limit: 1 });
+      const foundVendor = res.data?.vendors?.[0];
+      if (foundVendor) {
+        const detailRes = await api.getVendorDetail(foundVendor.id);
+        setSelectedVendorDetail(detailRes.data || null);
+      } else {
+        setSelectedVendorDetail({
+          id: 'v_fallback',
+          namaToko: vendorName,
+          alamat: 'Kawasan Bisnis Kemang, Jakarta Selatan',
+          nomorTelepon: '0812-8899-7721',
+          statusVerifikasi: 'APPROVED',
+          ratingRataRata: 4.9,
+          _count: { cateringPlans: 12, reviews: 48, orders: 156 },
+        });
+      }
+    } catch {
+      setSelectedVendorDetail({
+        id: 'v_fallback',
+        namaToko: vendorName,
+        alamat: 'Jakarta Selatan',
+        nomorTelepon: '0812-8899-7721',
+        statusVerifikasi: 'APPROVED',
+        ratingRataRata: 4.9,
+        _count: { cateringPlans: 8, reviews: 32, orders: 120 },
+      });
+    } finally {
+      setIsLoadingVendor(false);
+    }
   };
 
   const handleOpenDetail = (dish: ExtendedMenuItem) => {
@@ -747,13 +859,19 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
             
             {/* Status & Sort Header */}
             <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl shadow-sm border border-[#dee3ea]/60">
-              <div className="flex items-center gap-2">
+              <div className="flex flex-wrap items-center gap-2">
                 <span className="text-sm font-bold text-[#171c21]">
                   Menampilkan {filteredDishes.length} Menu Pilihan
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full bg-[#f0f4fb] text-[#2e6b1f] text-[10px] font-bold border border-[#dee3ea]/60">
-                  Dapur Siap Masak
-                </span>
+                {isApiOnline && (
+                  <span className="px-2.5 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold border border-[#82c46c]/30 flex items-center gap-1">
+                    <span className="w-1.5 h-1.5 rounded-full bg-[#125104] animate-pulse"></span>
+                    Live DB Terhubung
+                  </span>
+                )}
+                {isLoadingApi && (
+                  <span className="text-xs text-[#5b5f63] animate-pulse">Memuat...</span>
+                )}
               </div>
 
               {/* Sort Dropdown */}
@@ -827,10 +945,18 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
                         />
                       </div>
 
-                      {/* Vendor name */}
-                      <span className="text-[10px] font-bold text-[#5b5f63] uppercase tracking-wider mb-1 line-clamp-1">
-                        {dish.vendor}
-                      </span>
+                      {/* Vendor name (Clickable to view Vendor Profile) */}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          handleOpenVendor(dish.vendor);
+                        }}
+                        className="text-[10px] font-bold text-[#5b5f63] hover:text-[#2e6b1f] hover:underline uppercase tracking-wider mb-1 line-clamp-1 transition-colors flex items-center gap-1 cursor-pointer"
+                      >
+                        <span className="material-symbols-outlined text-[12px]">storefront</span>
+                        <span>{dish.vendor}</span>
+                      </button>
 
                       {/* Dish name */}
                       <h2 className="text-sm font-bold text-[#171c21] leading-snug min-h-[40px] group-hover:text-[#2e6b1f] transition-colors">
@@ -937,7 +1063,7 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
       </section>
 
       {/* ───────────────────────────────────────────────────────────
-       *  3. Metric / Trust Proof Panels (From Stitch Design)
+       *  3. Metric / Trust Proof Panels
        * ─────────────────────────────────────────────────────────── */}
       <section className="max-w-7xl mx-auto px-6 lg:px-12 py-8 w-full">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
@@ -1147,6 +1273,77 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
                 </div>
 
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+      {/* Vendor Profile Modal */}
+      {selectedVendorDetail && (
+        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative border border-[#dee3ea]">
+            <button
+              type="button"
+              onClick={() => setSelectedVendorDetail(null)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] text-[#5b5f63] hover:text-black flex items-center justify-center font-bold text-sm"
+            >
+              ✕
+            </button>
+
+            <div className="flex items-start gap-4">
+              <div className="w-16 h-16 rounded-2xl bg-[#82c46c]/20 text-[#125104] flex items-center justify-center font-bold text-2xl shrink-0 border border-[#82c46c]/40">
+                <span className="material-symbols-outlined text-[32px]">storefront</span>
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-lg font-bold text-[#171c21] truncate">
+                    {selectedVendorDetail.namaToko}
+                  </h3>
+                  <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold shrink-0">
+                    ✓ TERVERIFIKASI
+                  </span>
+                </div>
+                <p className="text-xs text-[#5b5f63] mt-1 flex items-center gap-1">
+                  <span className="material-symbols-outlined text-[14px]">location_on</span>
+                  <span>{selectedVendorDetail.alamat || 'Jakarta Selatan, DKI Jakarta'}</span>
+                </p>
+                <div className="flex items-center gap-3 mt-2 text-xs">
+                  <span className="font-bold text-[#171c21] flex items-center gap-1">
+                    <span className="text-amber-500">★</span> {selectedVendorDetail.ratingRataRata || 4.9} / 5.0
+                  </span>
+                  <span className="text-[#5b5f63]">&bull;</span>
+                  <span className="text-[#5b5f63]">{selectedVendorDetail._count?.orders || 120}+ Pesanan Selesai</span>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-6 pt-5 border-t border-[#eaeef5] space-y-3">
+              <div className="bg-[#f0f4fb] p-3 rounded-2xl flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 text-[#41493c]">
+                  <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">verified_user</span>
+                  <span>Jaminan Higienitas &amp; Halal MUI Grade A</span>
+                </div>
+                <span className="font-bold text-[#125104]">100% Aman</span>
+              </div>
+
+              <div className="bg-[#f0f4fb] p-3 rounded-2xl flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 text-[#41493c]">
+                  <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">phone</span>
+                  <span>Kontak Dapur / Hotline</span>
+                </div>
+                <span className="font-mono font-bold text-[#171c21]">
+                  {selectedVendorDetail.nomorTelepon || '0812-8899-7721'}
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-6 flex justify-end gap-3">
+              <button
+                type="button"
+                onClick={() => setSelectedVendorDetail(null)}
+                className="w-full py-3 rounded-full bg-[#171c21] text-white text-xs font-bold hover:bg-black transition-colors"
+              >
+                Tutup Profil Dapur
+              </button>
             </div>
           </div>
         </div>

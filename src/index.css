@@ -46,7 +46,7 @@ html, body {
   font-family: 'Plus Jakarta Sans', sans-serif;
   background-color: var(--color-surface, #f7f9ff);
   color: var(--color-on-surface, #171c21);
-  overflow-x: hidden;
+  overflow-x: clip;
   scroll-behavior: smooth;
 }
 

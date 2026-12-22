@@ -1,0 +1,174 @@
+/* =========================================================================
+ * Saji.AI — Editorial Culinary Color-Blocking Design System
+ * Scoped under .saji-editorial so other 6 routes stay completely unaffected.
+ * Exact tokens from DESIGN.md (Bocado Culinary Editorial Design System)
+ * ========================================================================= */
+
+.saji-editorial {
+  /* Core Palette */
+  --ed-primary: #E64A21;
+  --ed-primary-hover: #CC3D17;
+  --ed-primary-content: #FAF6EC;
+  --ed-secondary: #F2992E;
+  --ed-secondary-content: #152D18;
+
+  /* Dark & Light Surfaces */
+  --ed-canvas-dark: #152D18;
+  --ed-canvas-dark-elevated: #1E3C22;
+  --ed-surface-cream: #F5F0E3;
+  --ed-surface-paper: #FBF8F1;
+  --ed-surface-sage: #C8E29D;
+  --ed-surface-sand: #C9B48B;
+  --ed-surface-herb: #68A357;
+  --ed-surface-apricot: #F5B88E;
+  --ed-surface-mint: #DCE8C8;
+  --ed-surface-table: #2D5E2F;
+
+  /* Text & Borders */
+  --ed-text-primary: #152D18;
+  --ed-text-secondary: #526050;
+  --ed-text-on-dark: #F5F0E3;
+  --ed-text-on-dark-muted: #B4C2AF;
+  --ed-border-light: rgba(21, 45, 24, 0.14);
+  --ed-border-dark: rgba(245, 240, 227, 0.16);
+
+  /* Status */
+  --ed-success: #2D7A47;
+  --ed-warning: #D97706;
+  --ed-error: #C8331B;
+
+  /* Typography */
+  --ed-font-display: 'Fraunces', Georgia, serif;
+  --ed-font-sans: 'DM Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --ed-font-mono: 'Space Mono', ui-monospace, monospace;
+
+  /* Radii (Nested Corner Geometry) */
+  --ed-radius-sm: 8px;
+  --ed-radius-md: 16px;
+  --ed-radius-lg: 24px;
+  --ed-radius-xl: 32px;
+  --ed-radius-full: 9999px;
+
+  /* Shadows */
+  --ed-shadow-plate: 0 20px 38px -8px rgba(21, 45, 24, 0.28), 0 8px 16px -6px rgba(21, 45, 24, 0.16);
+  --ed-shadow-ticket: 0 12px 24px -8px rgba(21, 45, 24, 0.12);
+  --ed-shadow-floating-btn: 0 8px 20px rgba(21, 45, 24, 0.18);
+
+  /* Motion */
+  --ed-ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
+
+  background-color: var(--ed-canvas-dark);
+  color: var(--ed-text-on-dark);
+  font-family: var(--ed-font-sans);
+}
+
+.saji-editorial .ed-font-display {
+  font-family: var(--ed-font-display);
+  font-variation-settings: 'SOFT' 100, 'WONK' 1;
+}
+
+.saji-editorial .ed-font-sans {
+  font-family: var(--ed-font-sans);
+}
+
+.saji-editorial .ed-font-mono {
+  font-family: var(--ed-font-mono);
+}
+
+.saji-editorial .ed-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+.saji-editorial .ed-plate-shadow {
+  filter: drop-shadow(0 20px 24px rgba(21, 45, 24, 0.28)) drop-shadow(0 8px 10px rgba(21, 45, 24, 0.16));
+}
+
+.saji-editorial .ed-plate-ring-shadow {
+  box-shadow: var(--ed-shadow-plate);
+}
+
+.saji-editorial .ed-ticket-shadow {
+  box-shadow: var(--ed-shadow-ticket);
+}
+
+.saji-editorial .ed-floating-shadow {
+  box-shadow: var(--ed-shadow-floating-btn);
+}
+
+.saji-editorial :is(a[href], button:not(:disabled), [role="tab"]) {
+  cursor: pointer;
+}
+
+.saji-editorial :is(button:disabled, [aria-disabled="true"]) {
+  cursor: not-allowed;
+}
+
+.saji-editorial :is(a, button):focus-visible {
+  outline: 2px solid var(--ed-secondary);
+  outline-offset: 2px;
+}
+
+.saji-editorial button:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+/* Marquee seamless track */
+@keyframes ed-marquee-scroll {
+  0% {
+    transform: translate3d(0, 0, 0);
+  }
+  100% {
+    transform: translate3d(-50%, 0, 0);
+  }
+}
+
+.saji-editorial .ed-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: ed-marquee-scroll 26s linear infinite;
+  will-change: transform;
+}
+
+.saji-editorial .ed-marquee-track[data-paused="true"] {
+  animation-play-state: paused;
+}
+
+/* Slow circular stamp rotation */
+@keyframes ed-spin-slow {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.saji-editorial .ed-spin-slow {
+  animation: ed-spin-slow 24s linear infinite;
+}
+
+/* Kitchen pass receipt jagged bottom edge */
+.saji-editorial .ed-receipt-edge {
+  position: relative;
+}
+
+.saji-editorial .ed-receipt-edge::after {
+  content: '';
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: -8px;
+  height: 8px;
+  background-image: linear-gradient(135deg, #FBF8F1 50%, transparent 50%),
+    linear-gradient(225deg, #FBF8F1 50%, transparent 50%);
+  background-position: 0 0;
+  background-size: 14px 8px;
+  background-repeat: repeat-x;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .saji-editorial .ed-marquee-track,
+  .saji-editorial .ed-spin-slow {
+    animation: none !important;
+  }
+}

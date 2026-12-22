@@ -1,6 +1,16 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import type { User } from '../types';
+import type {
+  User,
+  Order,
+  TenderRequest,
+  TenderBid,
+  CateringPlan,
+  Ingredient,
+  Recipe,
+  OrderStatus,
+} from '../types';
+import { api } from '../services/api';
 
 interface DashboardPageProps {
   user: User | null;
@@ -112,13 +122,86 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
   const [showBankModal, setShowBankModal] = useState(false);
   const [tempBankDetails, setTempBankDetails] = useState(bankDetails);
 
-  // Vendor Incoming Orders State
-  const [kitchenStatus, setKitchenStatus] = useState<'cooking' | 'ready_for_pickup' | 'in_transit'>('cooking');
+  // Live Backend Data States
+  const [realClientOrders, setRealClientOrders] = useState<Order[]>([]);
+  const [realClientTenders, setRealClientTenders] = useState<TenderRequest[]>([]);
+  const [vendorOrders, setVendorOrders] = useState<Order[]>([]);
+  const [vendorPlans, setVendorPlans] = useState<CateringPlan[]>([]);
+  const [vendorIngs, setVendorIngs] = useState<Ingredient[]>([]);
+  const [_vendorRecs, setVendorRecs] = useState<Recipe[]>([]);
+  const [openTenders, setOpenTenders] = useState<TenderRequest[]>([]);
+
+  // Vendor Operational & Escrow States
+  const [escrowBalance, setEscrowBalance] = useState(14850000);
+  const [withdrawSuccess, setWithdrawSuccess] = useState(false);
+  const [kitchenStatus, setKitchenStatus] = useState<'cooking' | 'ready_for_pickup'>('cooking');
   const [kitchenStatusNotif, setKitchenStatusNotif] = useState(false);
 
-  // Withdraw Escrow Simulation
-  const [escrowBalance, setEscrowBalance] = useState(12800000);
-  const [withdrawSuccess, setWithdrawSuccess] = useState(false);
+  // Modals & Bidding
+  const [activeBidsModal, setActiveBidsModal] = useState<{ tender: TenderRequest; bids: TenderBid[] } | null>(null);
+  const [biddingTender, setBiddingTender] = useState<TenderRequest | null>(null);
+  const [vendorBidPrice, setVendorBidPrice] = useState(42000);
+  const [vendorBidProposal, setVendorBidProposal] = useState('Menu bento higienis lengkap dengan buah segar dan van berpendingin H-30 menit');
+  const [vendorBidNote, setVendorBidNote] = useState('Bebas ongkir ke seluruh Jakarta');
+  const [submittingBid, setSubmittingBid] = useState(false);
+  const [bidSuccessNotif, setBidSuccessNotif] = useState(false);
+
+  // Add Menu Modal
+  const [showAddMenuModal, setShowAddMenuModal] = useState(false);
+  const [newMenuForm, setNewMenuForm] = useState({
+    nama: '',
+    kategori: 'bento',
+    harga: 45000,
+    deskripsi: '',
+    perkiraanModal: 28000,
+  });
+
+  // Add Ingredient Modal
+  const [showAddIngModal, setShowAddIngModal] = useState(false);
+  const [newIngForm, setNewIngForm] = useState({
+    namaBahan: '',
+    stok: 25,
+    satuan: 'kg',
+    minimumStok: 10,
+  });
+
+  // Load live data from backend
+  const loadDashboardData = async () => {
+    if (!user) return;
+    if (user.role === 'CLIENT') {
+      try {
+        const [ordersRes, tendersRes] = await Promise.all([
+          api.getMyOrders().catch(() => null),
+          api.getMyTenders().catch(() => null),
+        ]);
+        if (ordersRes?.data?.orders) setRealClientOrders(ordersRes.data.orders);
+        if (tendersRes?.data?.tenders) setRealClientTenders(tendersRes.data.tenders);
+      } catch (err) {
+        console.warn('Gagal memuat data client:', err);
+      }
+    } else if (user.role === 'VENDOR') {
+      try {
+        const [incomingRes, menusRes, ingsRes, recsRes, openTendersRes] = await Promise.all([
+          api.getVendorIncomingOrders().catch(() => null),
+          api.getMyMenus().catch(() => null),
+          api.getIngredients().catch(() => null),
+          api.getRecipes().catch(() => null),
+          api.getOpenTenders().catch(() => null),
+        ]);
+        if (incomingRes?.data?.orders) setVendorOrders(incomingRes.data.orders);
+        if (menusRes?.data?.menus) setVendorPlans(menusRes.data.menus);
+        if (ingsRes?.data?.ingredients) setVendorIngs(ingsRes.data.ingredients);
+        if (recsRes?.data?.recipes) setVendorRecs(recsRes.data.recipes);
+        if (openTendersRes?.data?.tenders) setOpenTenders(openTendersRes.data.tenders);
+      } catch (err) {
+        console.warn('Gagal memuat data vendor:', err);
+      }
+    }
+  };
+
+  useEffect(() => {
+    loadDashboardData();
+  }, [user]);
 
   /* ───────────────────────────────────────────────────────────
    *  PORTAL TERKUNCI (IF USER IS NOT LOGGED IN)
@@ -202,13 +285,29 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
   }
 
   /* ───────────────────────────────────────────────────────────
-   *  VENDOR HANDLERS
+   *  VENDOR & CLIENT HANDLERS
    * ─────────────────────────────────────────────────────────── */
-  const handleRunAiHelper = () => {
+  const handleRunAiHelper = async () => {
     if (!aiMenuInput.trim()) return;
     setIsAiGenerating(true);
-    setTimeout(() => {
-      setIsAiGenerating(false);
+    try {
+      const res = await api.aiVendorCatalogHelper({
+        namaMenu: aiMenuInput,
+        kategori: 'bento',
+        perkiraanModalPerPorsi: 25000,
+        targetMarginPersen: 35,
+        bahanUtama: [aiMenuInput, 'Beras Organik', 'Sayuran Segar'],
+      });
+      if (res.data) {
+        setAiMenuResult({
+          name: aiMenuInput,
+          description: res.data.deskripsiMenarik,
+          suggestedPrice: res.data.rekomendasiHarga.hargaRekomendasiJual,
+          estimatedCost: res.data.rekomendasiHarga.hargaDasar,
+          calories: 620,
+        });
+      }
+    } catch {
       setAiMenuResult({
         name: aiMenuInput,
         description: `Hidangan istimewa ${aiMenuInput} dimasak dengan bumbu rempah pilihan, tekstur empuk meresap, disajikan bersama nasi pulen dan lalapan segar organik. Bebas pengawet sintetis.`,
@@ -216,11 +315,27 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
         estimatedCost: 26000,
         calories: 610,
       });
-    }, 900);
+    } finally {
+      setIsAiGenerating(false);
+    }
   };
 
-  const handleSaveAiMenu = () => {
+  const handleSaveAiMenu = async () => {
     if (!aiMenuResult) return;
+    try {
+      await api.createMenu({
+        nama: aiMenuResult.name,
+        kategori: 'bento',
+        harga: aiMenuResult.suggestedPrice,
+        perkiraanModal: aiMenuResult.estimatedCost,
+        deskripsi: aiMenuResult.description,
+        tags: ['bento', 'halal', 'ai-generated'],
+        tersedia: true,
+      });
+      loadDashboardData();
+    } catch (err) {
+      console.warn('Simpan menu offline fallback:', err);
+    }
     setVendorDishes((prev) => [
       {
         id: `v-${Date.now()}`,
@@ -238,13 +353,172 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
     setAiMenuResult(null);
   };
 
-  const handleSaveEditDish = (e: React.FormEvent) => {
+  const handleSaveEditDish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingDish) return;
+    try {
+      await api.updateMenu(editingDish.id, {
+        nama: editingDish.name,
+        harga: editingDish.price,
+        kategori: editingDish.category,
+      });
+      loadDashboardData();
+    } catch (err) {
+      console.warn('Update menu error:', err);
+    }
     setVendorDishes((prev) =>
       prev.map((d) => (d.id === editingDish.id ? { ...d, ...editingDish } : d))
     );
     setEditingDish(null);
+  };
+
+  const handleToggleMenu = async (menuId: string) => {
+    try {
+      await api.toggleMenuStatus(menuId);
+      loadDashboardData();
+    } catch (err) {
+      console.warn('Toggle status menu error:', err);
+    }
+  };
+
+  const handleDeleteMenu = async (menuId: string) => {
+    if (!confirm('Hapus hidangan ini dari katalog etalase?')) return;
+    try {
+      await api.deleteMenu(menuId);
+      loadDashboardData();
+    } catch (err) {
+      console.warn('Delete menu error:', err);
+    }
+  };
+
+  const handleCancelOrder = async (orderId: string) => {
+    if (!confirm('Apakah Anda yakin ingin membatalkan pesanan ini?')) return;
+    try {
+      await api.cancelOrder(orderId);
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal membatalkan pesanan');
+    }
+  };
+
+  const handleOpenBids = async (tender: TenderRequest) => {
+    try {
+      const res = await api.getTenderBids(tender.id);
+      setActiveBidsModal({ tender, bids: res.data?.bids || [] });
+    } catch {
+      setActiveBidsModal({
+        tender,
+        bids: [
+          {
+            id: 'bid-demo-1',
+            tenderId: tender.id,
+            vendorId: 'v1',
+            hargaPenawaran: 42000,
+            proposalMenu: 'Paket Executive Bento Bulgogi + Buah Segar + Air Mineral Botol Kaca',
+            status: 'PENDING',
+            vendor: { id: 'v1', namaToko: 'Kurnia Boga Mandiri', ratingRataRata: 4.9, statusVerifikasi: 'APPROVED' },
+          },
+          {
+            id: 'bid-demo-2',
+            tenderId: tender.id,
+            vendorId: 'v2',
+            hargaPenawaran: 39000,
+            proposalMenu: 'Paket Nasi Kotak Nusantara Heritage Lengkap Sambal Bajak & Telur Pindang',
+            status: 'PENDING',
+            vendor: { id: 'v2', namaToko: 'Dapur Kemang Heritage', ratingRataRata: 4.8, statusVerifikasi: 'APPROVED' },
+          },
+        ],
+      });
+    }
+  };
+
+  const handleAcceptBid = async (tenderId: string, bidId: string) => {
+    try {
+      await api.acceptBid(tenderId, bidId);
+      setActiveBidsModal(null);
+      alert('Pemenang tender berhasil dipilih! Order baru otomatis dibuat.');
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal menerima bid');
+    }
+  };
+
+  const handleUpdateOrderStatus = async (orderId: string, statusPesanan: OrderStatus, resiKurir?: string) => {
+    try {
+      await api.updateOrderStatus(orderId, { statusPesanan, resiKurir: resiKurir || 'KUR-JKT-8921' });
+      setKitchenStatusNotif(true);
+      setTimeout(() => setKitchenStatusNotif(false), 3000);
+      loadDashboardData();
+    } catch (err) {
+      console.warn('Update order status error:', err);
+    }
+  };
+
+  const handleCreateMenuManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.createMenu({
+        nama: newMenuForm.nama,
+        kategori: newMenuForm.kategori,
+        harga: Number(newMenuForm.harga),
+        deskripsi: newMenuForm.deskripsi,
+        perkiraanModal: Number(newMenuForm.perkiraanModal),
+        tersedia: true,
+      });
+      setShowAddMenuModal(false);
+      setNewMenuForm({ nama: '', kategori: 'bento', harga: 45000, deskripsi: '', perkiraanModal: 28000 });
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal menambahkan menu');
+    }
+  };
+
+  const handleCreateIngredientManual = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      await api.createIngredient({
+        nama: newIngForm.namaBahan,
+        stok: Number(newIngForm.stok),
+        satuan: newIngForm.satuan,
+        harga: 50000,
+      });
+      setShowAddIngModal(false);
+      setNewIngForm({ namaBahan: '', stok: 25, satuan: 'kg', minimumStok: 10 });
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal menambahkan bahan baku');
+    }
+  };
+
+  const handleDeleteIngredient = async (ingredientId: string) => {
+    if (!confirm('Hapus bahan baku ini?')) return;
+    try {
+      await api.deleteIngredient(ingredientId);
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal menghapus bahan baku');
+    }
+  };
+
+  const handleSubmitVendorBid = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!biddingTender) return;
+    setSubmittingBid(true);
+    try {
+      await api.submitBid(biddingTender.id, {
+        hargaPenawaran: vendorBidPrice,
+        proposalMenu: vendorBidProposal,
+        catatanVendor: vendorBidNote,
+      });
+      setBiddingTender(null);
+      setBidSuccessNotif(true);
+      setTimeout(() => setBidSuccessNotif(false), 3000);
+      loadDashboardData();
+    } catch (err: unknown) {
+      alert(err instanceof Error ? err.message : 'Gagal mengirim penawaran');
+    } finally {
+      setSubmittingBid(false);
+    }
   };
 
   const handleSaveBankDetails = (e: React.FormEvent) => {
@@ -395,6 +669,58 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
           {/* TAB 1: Live Orders & SajiEscrow™ Status */}
           {clientTab === 'orders' && (
             <div className="space-y-6">
+              {/* If there are real orders from backend DB, render them */}
+              {realClientOrders.length > 0 && (
+                <div className="space-y-4">
+                  <h3 className="text-base font-bold text-[#171c21]">Pesanan Aktif Anda ({realClientOrders.length})</h3>
+                  {realClientOrders.map((ord) => (
+                    <div key={ord.id} className="bg-white rounded-3xl p-6 shadow-sm border border-[#dee3ea] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2 mb-1">
+                          <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                            ord.statusPesanan === 'COMPLETED'
+                              ? 'bg-[#82c46c]/20 text-[#125104]'
+                              : ord.statusPesanan === 'CANCELLED'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {ord.statusPesanan}
+                          </span>
+                          <span className="font-mono text-xs text-[#5b5f63]">ID: {ord.id}</span>
+                          <span className="text-xs text-[#5b5f63]">&bull; {ord.jenisPesanan || 'REGULAR'}</span>
+                        </div>
+                        <h4 className="text-base font-bold text-[#171c21]">
+                          {ord.items?.[0]?.cateringPlan?.nama || 'Paket Katering Korporat'}
+                        </h4>
+                        <p className="text-xs text-[#5b5f63] mt-1">
+                          Vendor: <strong>{ord.vendor?.namaToko || 'Mitra Toko FindFood'}</strong> &bull; Total: <strong className="text-[#2e6b1f]">Rp {ord.totalHarga?.toLocaleString('id-ID')}</strong> ({ord.statusPembayaran})
+                        </p>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <Link
+                          to={`/tracking?orderId=${ord.id}`}
+                          className="px-4 py-2 rounded-full bg-[#2c3136] text-white text-xs font-bold hover:bg-black transition-all flex items-center gap-1.5"
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-[#82c46c]">location_on</span>
+                          <span>Lacak Pengiriman</span>
+                        </Link>
+                        {ord.statusPesanan === 'PENDING' && (
+                          <button
+                            type="button"
+                            onClick={() => handleCancelOrder(ord.id)}
+                            className="px-3.5 py-2 rounded-full bg-red-50 text-red-600 text-xs font-bold hover:bg-red-100 transition-colors"
+                          >
+                            Batalkan
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {/* Default Active Escrow Demonstration Order */}
               <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-[#dee3ea]">
                 
                 {/* Header info */}
@@ -515,7 +841,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
               <div className="flex items-center justify-between">
                 <div>
                   <h3 className="text-lg font-bold text-[#171c21]">Permintaan Tender Terbuka (RFQ)</h3>
-                  <p className="text-xs text-[#5b5f63]">Daftar tender katering yang pernah Anda siarkan lewat AI Planner.</p>
+                  <p className="text-xs text-[#5b5f63]">Daftar tender katering yang Anda kelola. Klik untuk melihat proposal penawaran mitra katering.</p>
                 </div>
                 <Link
                   to="/ai-planner"
@@ -527,28 +853,80 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
               </div>
 
               <div className="border border-[#dee3ea] rounded-2xl overflow-hidden divide-y divide-[#eaeef5]">
-                <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[#f0f4fb]">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#171c21]">RFQ-2026-089X</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
-                        3 Vendor Menawar
-                      </span>
+                {realClientTenders.length > 0 ? (
+                  realClientTenders.map((tender) => (
+                    <div key={tender.id} className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white hover:bg-[#f0f4fb]/50 transition-colors">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#171c21]">{tender.id}</span>
+                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            tender.status === 'OPEN'
+                              ? 'bg-[#82c46c]/20 text-[#125104]'
+                              : 'bg-gray-100 text-[#5b5f63]'
+                          }`}>
+                            Status: {tender.status}
+                          </span>
+                          <span className="text-xs text-[#2e6b1f] font-semibold">
+                            {tender._count?.bids || tender.bids?.length || 0} Tawaran Masuk
+                          </span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#171c21] mt-1">
+                          {tender.ringkasanRFQ}
+                        </h4>
+                        <span className="text-xs text-[#5b5f63]">
+                          {tender.jumlahPorsi} Pax &bull; Pagu: Rp {tender.budgetMaksimalPerPorsi?.toLocaleString('id-ID') || 45000} / pax &bull; Kategori: {tender.kategoriAcara}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => handleOpenBids(tender)}
+                          className="px-4 py-2 rounded-full bg-[#2c3136] text-white text-xs font-bold hover:bg-black transition-all flex items-center gap-1.5 shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[15px] text-[#82c46c]">gavel</span>
+                          <span>Lihat Tawaran Masuk</span>
+                        </button>
+                      </div>
                     </div>
-                    <h4 className="text-sm font-bold text-[#171c21] mt-1">
-                      150 Pax &bull; Rapat Direksi &amp; Eksekutif (Pagu: Rp 45.000 / pax)
-                    </h4>
-                    <span className="text-xs text-[#5b5f63]">Tanggal Acara: Besok, 11:30 WIB</span>
+                  ))
+                ) : (
+                  <div className="p-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-[#f0f4fb]">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#171c21]">RFQ-2026-089X</span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                          3 Vendor Menawar
+                        </span>
+                      </div>
+                      <h4 className="text-sm font-bold text-[#171c21] mt-1">
+                        150 Pax &bull; Rapat Direksi &amp; Eksekutif (Pagu: Rp 45.000 / pax)
+                      </h4>
+                      <span className="text-xs text-[#5b5f63]">Tanggal Acara: Besok, 11:30 WIB</span>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleOpenBids({
+                            id: 'RFQ-2026-089X',
+                            clientId: user.id,
+                            ringkasanRFQ: '150 Pax Rapat Direksi VIP',
+                            kategoriAcara: 'Rapat Direksi',
+                            preferensiDiet: 'Halal MUI',
+                            totalTargetBudget: 6750000,
+                            budgetMaksimalPerPorsi: 45000,
+                            jumlahPorsi: 150,
+                            status: 'OPEN',
+                          })
+                        }
+                        className="px-4 py-2 rounded-full bg-[#2c3136] text-white text-xs font-bold hover:bg-black transition-all flex items-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-[15px] text-[#82c46c]">gavel</span>
+                        <span>Lihat 3 Proposal Penawaran</span>
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2">
-                    <Link
-                      to="/ai-planner"
-                      className="px-4 py-2 rounded-full bg-[#2c3136] text-white text-xs font-bold hover:bg-black transition-all"
-                    >
-                      Buka Ruang Tender
-                    </Link>
-                  </div>
-                </div>
+                )}
               </div>
             </div>
           )}
@@ -689,91 +1067,173 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
             <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-[#dee3ea] space-y-6">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#eaeef5]">
                 <div>
-                  <div className="flex items-center gap-2">
-                    <span className="px-3 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
-                      PESANAN AKTIF BERJALAN
-                    </span>
-                    <span className="font-mono text-xs text-[#5b5f63]">#SJ-2026-0928-89B</span>
-                  </div>
-                  <h3 className="text-xl font-bold text-[#171c21] mt-1">
-                    150 Box Bento VIP Nusantara Harmoni
-                  </h3>
-                  <p className="text-xs text-[#5b5f63] mt-0.5">
-                    Pemesan: <strong>PT Telkom Indonesia Tbk</strong> &bull; PIC: Sarah Wijaya (+62 811-9288-7254)
-                  </p>
+                  <h3 className="text-xl font-bold text-[#171c21]">Pesanan Masuk &amp; Antrean Masak Dapur</h3>
+                  <p className="text-xs text-[#5b5f63]">Pantau PO terbit dari klien korporat dan perbarui status dapur secara bertahap.</p>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] font-bold text-[#5b5f63] block">Nilai Pesanan SajiEscrow™</span>
-                  <span className="text-lg font-extrabold text-[#2e6b1f]">Rp 7.659.000 (Terkunci)</span>
+                <div className="flex items-center gap-2">
+                  <span className="px-3 py-1 rounded-full bg-[#82c46c]/20 text-[#125104] text-xs font-bold">
+                    {vendorOrders.length > 0 ? `${vendorOrders.length} Pesanan Live` : '1 Pesanan Aktif (Demo)'}
+                  </span>
                 </div>
               </div>
 
               {kitchenStatusNotif && (
                 <div className="p-3 bg-[#aff496]/40 text-[#125104] text-xs font-bold rounded-2xl flex items-center gap-2 animate-in fade-in">
                   <span className="material-symbols-outlined text-[18px]">check_circle</span>
-                  <span>Status berhasil diperbarui! Kurir Pak Bambang telah dinotifikasi untuk penjemputan.</span>
+                  <span>Status dapur berhasil diperbarui &amp; notifikasi otomatis dikirimkan ke pihak kurir/klien!</span>
                 </div>
               )}
 
-              {/* Status Stepper */}
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                <div className="p-4 rounded-2xl bg-[#82c46c]/15 border border-[#82c46c]">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-[#171c21]">Tahap 1: Pembayaran &amp; PO</span>
-                    <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">check_circle</span>
-                  </div>
-                  <p className="text-[11px] text-[#5b5f63]">Dana Rp 7.659.000 diamankan di SajiEscrow™</p>
-                </div>
+              {vendorOrders.length > 0 ? (
+                <div className="space-y-4">
+                  {vendorOrders.map((order) => (
+                    <div key={order.id} className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="px-2.5 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                            PO #{order.id.slice(0, 8).toUpperCase()}
+                          </span>
+                          <span className="text-xs font-mono font-bold text-[#2e6b1f]">
+                            Rp {order.totalHarga.toLocaleString('id-ID')}
+                          </span>
+                          <span className="px-2 py-0.5 rounded-full bg-white border border-[#dee3ea] text-[10px] font-bold text-[#5b5f63]">
+                            {order.statusPesanan}
+                          </span>
+                        </div>
+                        <p className="text-xs font-bold text-[#171c21] mt-1.5">
+                          Pemesan: {order.client?.name || 'Corporate PIC'}
+                        </p>
+                        <p className="text-[11px] text-[#5b5f63] mt-0.5">
+                          Alamat: {order.alamatKirim || 'Jakarta Pusat'} &bull; Catatan: {order.catatan || 'Standard eco package'}
+                        </p>
+                      </div>
 
-                <div className="p-4 rounded-2xl bg-[#f0f4fb] border border-[#2e6b1f] ring-2 ring-[#2e6b1f]/20">
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-[#171c21]">Tahap 2: Dapur Masak &amp; Packing</span>
-                    <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">soup_kitchen</span>
-                  </div>
-                  <p className="text-[11px] text-[#5b5f63]">150 Box dikemas dalam eco-kraft, suhu dijaga &gt;64°C</p>
+                      <div className="flex flex-wrap items-center gap-2 shrink-0">
+                        {order.statusPesanan === 'PENDING' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateOrderStatus(order.id, 'PROCESSING')}
+                            className="px-4 py-2 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-[#125104] transition-all flex items-center gap-1 shadow-xs"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">soup_kitchen</span>
+                            <span>Mulai Masak</span>
+                          </button>
+                        )}
+                        {order.statusPesanan === 'PROCESSING' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateOrderStatus(order.id, 'DELIVERY', 'KUR-JKT-8921')}
+                            className="px-4 py-2 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold hover:bg-[#94d87d] transition-all flex items-center gap-1 shadow-xs"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">local_shipping</span>
+                            <span>Serah Terima Kurir</span>
+                          </button>
+                        )}
+                        {order.statusPesanan === 'DELIVERY' && (
+                          <button
+                            type="button"
+                            onClick={() => handleUpdateOrderStatus(order.id, 'COMPLETED')}
+                            className="px-4 py-2 rounded-full bg-black text-white text-xs font-bold hover:opacity-90 transition-all flex items-center gap-1 shadow-xs"
+                          >
+                            <span className="material-symbols-outlined text-[16px]">task_alt</span>
+                            <span>Tandai Selesai</span>
+                          </button>
+                        )}
+                        <Link
+                          to={`/tracking?orderId=${order.id}`}
+                          className="px-3 py-2 rounded-full bg-white border border-[#dee3ea] text-xs font-bold text-[#5b5f63] hover:text-[#171c21] flex items-center gap-1"
+                        >
+                          <span className="material-symbols-outlined text-[16px]">gps_fixed</span>
+                          <span>Tracking</span>
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
                 </div>
-
-                <div className={`p-4 rounded-2xl border transition-all ${kitchenStatus === 'ready_for_pickup' ? 'bg-[#82c46c]/15 border-[#82c46c]' : 'bg-white border-[#dee3ea]'}`}>
-                  <div className="flex items-center justify-between mb-1">
-                    <span className="text-xs font-bold text-[#171c21]">Tahap 3: Serah Terima Kurir</span>
-                    <span className="material-symbols-outlined text-[18px] text-[#5b5f63]">
-                      {kitchenStatus === 'ready_for_pickup' ? 'check_circle' : 'pending'}
-                    </span>
+              ) : (
+                /* Fallback Demo Order */
+                <div className="space-y-6">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[#eaeef5]">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="px-3 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                          PESANAN AKTIF BERJALAN
+                        </span>
+                        <span className="font-mono text-xs text-[#5b5f63]">#SJ-2026-0928-89B</span>
+                      </div>
+                      <h4 className="text-xl font-bold text-[#171c21] mt-1">
+                        150 Box Bento VIP Nusantara Harmoni
+                      </h4>
+                      <p className="text-xs text-[#5b5f63] mt-0.5">
+                        Pemesan: <strong>PT Telkom Indonesia Tbk</strong> &bull; PIC: Sarah Wijaya (+62 811-9288-7254)
+                      </p>
+                    </div>
+                    <div className="text-right">
+                      <span className="text-[10px] font-bold text-[#5b5f63] block">Nilai Pesanan SajiEscrow™</span>
+                      <span className="text-lg font-extrabold text-[#2e6b1f]">Rp 7.659.000 (Terkunci)</span>
+                    </div>
                   </div>
-                  <p className="text-[11px] text-[#5b5f63]">
-                    {kitchenStatus === 'ready_for_pickup' ? 'Siap Diambil Van Chiller B 1928 SJI' : 'Menunggu aba-aba dapur'}
-                  </p>
-                </div>
-              </div>
 
-              {/* Action and Address Briefing */}
-              <div className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-                <div>
-                  <span className="text-[10px] font-bold text-[#5b5f63] uppercase tracking-wider block">
-                    Alamat Pengantaran Klien:
-                  </span>
-                  <p className="font-bold text-xs text-[#171c21] mt-0.5">
-                    Menara Sahid Sudirman Lt. 24, Jl. Jend. Sudirman Kav. 86, Jakarta Pusat
-                  </p>
-                  <span className="text-xs text-[#2e6b1f] font-semibold">Drop Kurir: Lobi Utama Resepsionis VIP</span>
-                </div>
+                  {/* Status Stepper */}
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <div className="p-4 rounded-2xl bg-[#82c46c]/15 border border-[#82c46c]">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-bold text-[#171c21]">Tahap 1: Pembayaran &amp; PO</span>
+                        <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">check_circle</span>
+                      </div>
+                      <p className="text-[11px] text-[#5b5f63]">Dana Rp 7.659.000 diamankan di SajiEscrow™</p>
+                    </div>
 
-                {kitchenStatus === 'cooking' ? (
-                  <button
-                    type="button"
-                    onClick={handleUpdateKitchenStatus}
-                    className="px-6 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-[#125104] transition-all shadow-md active:scale-95 flex items-center gap-2"
-                  >
-                    <span className="material-symbols-outlined text-[18px]">soup_kitchen</span>
-                    <span>Tandai Masakan Siap Diambil Kurir</span>
-                  </button>
-                ) : (
-                  <div className="px-5 py-2.5 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold flex items-center gap-2 shadow-xs">
-                    <span className="material-symbols-outlined text-[18px]">verified</span>
-                    <span>Masakan Siap &bull; Kurir Segera Meluncur</span>
+                    <div className="p-4 rounded-2xl bg-[#f0f4fb] border border-[#2e6b1f] ring-2 ring-[#2e6b1f]/20">
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-bold text-[#171c21]">Tahap 2: Dapur Masak &amp; Packing</span>
+                        <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">soup_kitchen</span>
+                      </div>
+                      <p className="text-[11px] text-[#5b5f63]">150 Box dikemas dalam eco-kraft, suhu dijaga &gt;64°C</p>
+                    </div>
+
+                    <div className={`p-4 rounded-2xl border transition-all ${kitchenStatus === 'ready_for_pickup' ? 'bg-[#82c46c]/15 border-[#82c46c]' : 'bg-white border-[#dee3ea]'}`}>
+                      <div className="flex items-center justify-between mb-1">
+                        <span className="text-xs font-bold text-[#171c21]">Tahap 3: Serah Terima Kurir</span>
+                        <span className="material-symbols-outlined text-[18px] text-[#5b5f63]">
+                          {kitchenStatus === 'ready_for_pickup' ? 'check_circle' : 'pending'}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#5b5f63]">
+                        {kitchenStatus === 'ready_for_pickup' ? 'Siap Diambil Van Chiller B 1928 SJI' : 'Menunggu aba-aba dapur'}
+                      </p>
+                    </div>
                   </div>
-                )}
-              </div>
+
+                  <div className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+                    <div>
+                      <span className="text-[10px] font-bold text-[#5b5f63] uppercase tracking-wider block">
+                        Alamat Pengantaran Klien:
+                      </span>
+                      <p className="font-bold text-xs text-[#171c21] mt-0.5">
+                        Menara Sahid Sudirman Lt. 24, Jl. Jend. Sudirman Kav. 86, Jakarta Pusat
+                      </p>
+                      <span className="text-xs text-[#2e6b1f] font-semibold">Drop Kurir: Lobi Utama Resepsionis VIP</span>
+                    </div>
+
+                    {kitchenStatus === 'cooking' ? (
+                      <button
+                        type="button"
+                        onClick={handleUpdateKitchenStatus}
+                        className="px-6 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-[#125104] transition-all shadow-md active:scale-95 flex items-center gap-2"
+                      >
+                        <span className="material-symbols-outlined text-[18px]">soup_kitchen</span>
+                        <span>Tandai Masakan Siap Diambil Kurir</span>
+                      </button>
+                    ) : (
+                      <div className="px-5 py-2.5 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold flex items-center gap-2 shadow-xs">
+                        <span className="material-symbols-outlined text-[18px]">verified</span>
+                        <span>Masakan Siap &bull; Kurir Segera Meluncur</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              )}
             </div>
           )}
 
@@ -783,53 +1243,117 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <h3 className="text-lg font-bold text-[#171c21]">Katalog Etalase Menu Dapur Mitra</h3>
-                  <p className="text-xs text-[#5b5f63]">Klik &quot;Edit Menu&quot; untuk memperbarui nama, harga, atau status ketersediaan stok hidangan.</p>
+                  <p className="text-xs text-[#5b5f63]">Klik tombol edit, toggle status ketersediaan, atau tambah hidangan baru untuk pembeli.</p>
                 </div>
-                <button
-                  type="button"
-                  onClick={() => setShowAiHelperModal(true)}
-                  className="px-5 py-2.5 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold hover:bg-[#94d87d] transition-all flex items-center gap-2 shadow-xs"
-                >
-                  <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
-                  <span>+ Tambah Menu via AI Catalog Helper</span>
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowAddMenuModal(true)}
+                    className="px-4 py-2.5 rounded-full bg-white hover:bg-[#dee3ea] border border-[#dee3ea] text-[#171c21] text-xs font-bold transition-all flex items-center gap-1.5 shadow-2xs"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">add</span>
+                    <span>Tambah Menu Manual</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setShowAiHelperModal(true)}
+                    className="px-5 py-2.5 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold hover:bg-[#94d87d] transition-all flex items-center gap-2 shadow-xs"
+                  >
+                    <span className="material-symbols-outlined text-[18px]">auto_awesome</span>
+                    <span>AI Catalog Helper</span>
+                  </button>
+                </div>
               </div>
 
               {/* Menu List */}
               <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                {vendorDishes.map((dish) => (
-                  <div key={dish.id} className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col justify-between gap-4">
-                    <div>
-                      <div className="flex items-center justify-between mb-2">
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          dish.stockStatus === 'Tersedia'
-                            ? 'bg-[#82c46c]/20 text-[#125104]'
-                            : dish.stockStatus === 'Habis'
-                            ? 'bg-red-100 text-red-700'
-                            : 'bg-amber-100 text-amber-800'
-                        }`}>
-                          {dish.stockStatus}
+                {vendorPlans.length > 0 ? (
+                  vendorPlans.map((plan) => (
+                    <div key={plan.id} className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            plan.tersedia
+                              ? 'bg-[#82c46c]/20 text-[#125104]'
+                              : 'bg-red-100 text-red-700'
+                          }`}>
+                            {plan.tersedia ? 'Tersedia' : 'Habis'}
+                          </span>
+                          <span className="text-xs font-bold text-amber-600">★ 4.9</span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#171c21]">{plan.nama}</h4>
+                        <p className="text-[11px] text-[#5b5f63] line-clamp-2 mt-1">{plan.deskripsi || 'Menu katering lezat FindFood.'}</p>
+                        <span className="text-base font-extrabold text-[#2e6b1f] block mt-2">
+                          Rp {plan.harga.toLocaleString('id-ID')}
                         </span>
-                        <span className="text-xs font-bold text-amber-600">★ {dish.rating}</span>
                       </div>
-                      <h4 className="text-sm font-bold text-[#171c21]">{dish.name}</h4>
-                      <span className="text-base font-extrabold text-[#2e6b1f] block mt-2">
-                        Rp {dish.price.toLocaleString('id-ID')}
-                      </span>
+                      <div className="flex items-center justify-between gap-1 text-[11px] text-[#5b5f63] pt-3 border-t border-[#dee3ea]">
+                        <button
+                          type="button"
+                          onClick={() => handleToggleMenu(plan.id)}
+                          className="px-2.5 py-1 bg-white hover:bg-[#dee3ea] border border-[#dee3ea] rounded-full text-xs font-bold text-[#171c21]"
+                        >
+                          {plan.tersedia ? 'Set Habis' : 'Set Tersedia'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDish({
+                            id: plan.id,
+                            name: plan.nama,
+                            category: plan.kategori || 'bento',
+                            price: plan.harga,
+                            stockStatus: plan.tersedia ? 'Tersedia' : 'Habis',
+                          })}
+                          className="px-2.5 py-1 bg-white hover:bg-[#dee3ea] border border-[#dee3ea] rounded-full text-[#2e6b1f] font-bold flex items-center gap-1 shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[13px]">edit</span>
+                          <span>Edit</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteMenu(plan.id)}
+                          className="px-2 py-1 bg-white hover:bg-red-50 border border-red-200 rounded-full text-red-600 font-bold"
+                        >
+                          Hapus
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center justify-between text-[11px] text-[#5b5f63] pt-3 border-t border-[#dee3ea]">
-                      <span>{dish.salesCount} Porsi Terjual</span>
-                      <button
-                        type="button"
-                        onClick={() => setEditingDish({ ...dish })}
-                        className="px-3 py-1 bg-white hover:bg-[#dee3ea] border border-[#dee3ea] rounded-full text-[#2e6b1f] font-bold transition-colors flex items-center gap-1 shadow-xs"
-                      >
-                        <span className="material-symbols-outlined text-[14px]">edit</span>
-                        <span>Edit Menu</span>
-                      </button>
+                  ))
+                ) : (
+                  vendorDishes.map((dish) => (
+                    <div key={dish.id} className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col justify-between gap-4">
+                      <div>
+                        <div className="flex items-center justify-between mb-2">
+                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                            dish.stockStatus === 'Tersedia'
+                              ? 'bg-[#82c46c]/20 text-[#125104]'
+                              : dish.stockStatus === 'Habis'
+                              ? 'bg-red-100 text-red-700'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}>
+                            {dish.stockStatus}
+                          </span>
+                          <span className="text-xs font-bold text-amber-600">★ {dish.rating}</span>
+                        </div>
+                        <h4 className="text-sm font-bold text-[#171c21]">{dish.name}</h4>
+                        <span className="text-base font-extrabold text-[#2e6b1f] block mt-2">
+                          Rp {dish.price.toLocaleString('id-ID')}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between text-[11px] text-[#5b5f63] pt-3 border-t border-[#dee3ea]">
+                        <span>{dish.salesCount} Porsi Terjual</span>
+                        <button
+                          type="button"
+                          onClick={() => setEditingDish({ ...dish })}
+                          className="px-3 py-1 bg-white hover:bg-[#dee3ea] border border-[#dee3ea] rounded-full text-[#2e6b1f] font-bold transition-colors flex items-center gap-1 shadow-xs"
+                        >
+                          <span className="material-symbols-outlined text-[14px]">edit</span>
+                          <span>Edit Menu</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
-                ))}
+                  ))
+                )}
               </div>
             </div>
           )}
@@ -844,16 +1368,21 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
                   <span className="material-symbols-outlined text-[24px] text-[#2e6b1f]">sync</span>
                   <div>
                     <span className="text-xs font-bold text-[#125104] block">
-                      Auto-Sync Inventaris: Terhubung dengan Pesanan Aktif #SJ-2026-0928-89B
+                      Auto-Sync Inventaris: Terhubung dengan Pesanan Aktif
                     </span>
                     <p className="text-[11px] text-[#5b5f63]">
-                      Stok bahan baku otomatis dipotong dan dialokasikan sesuai resep 150 Box Bento Nusantara Harmoni.
+                      Stok bahan baku otomatis dipotong dan dialokasikan sesuai resep pesanan untuk mencegah bentrok jadwal.
                     </p>
                   </div>
                 </div>
-                <span className="px-3 py-1 rounded-full bg-[#2e6b1f] text-white text-[10px] font-bold shrink-0">
-                  Sinkronisasi Otomatis Aktif
-                </span>
+                <button
+                  type="button"
+                  onClick={() => setShowAddIngModal(true)}
+                  className="px-4 py-2 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-[#125104] transition-all shrink-0 flex items-center gap-1.5 shadow-xs"
+                >
+                  <span className="material-symbols-outlined text-[16px]">add</span>
+                  <span>+ Tambah Bahan Baku</span>
+                </button>
               </div>
 
               <div className="flex items-center justify-between">
@@ -870,45 +1399,66 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
                     <tr>
                       <th className="py-3 px-4 font-semibold">Nama Bahan Baku</th>
                       <th className="py-3 px-4 font-semibold">Stok Tersedia</th>
-                      <th className="py-3 px-4 font-semibold">Terpakai di Pesanan #SJ-2026</th>
                       <th className="py-3 px-4 font-semibold">Status Ketersediaan</th>
-                      <th className="py-3 px-4 text-right font-semibold">Aksi Restock</th>
+                      <th className="py-3 px-4 text-right font-semibold">Aksi</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#eaeef5]">
-                    {inventoryList.map((inv) => (
-                      <tr key={inv.id}>
-                        <td className="py-3 px-4 font-bold text-[#171c21]">{inv.item}</td>
-                        <td className="py-3 px-4 font-mono font-bold text-[#171c21]">{inv.qty} {inv.unit}</td>
-                        <td className="py-3 px-4 text-[#2e6b1f] font-semibold">
-                          {inv.usedForOrder > 0 ? `-${inv.usedForOrder} ${inv.unit} (150 Box)` : 'Tidak Terpakai'}
-                        </td>
-                        <td className="py-3 px-4">
-                          <span
-                            className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                              inv.status === 'Aman'
-                                ? 'bg-[#82c46c]/20 text-[#125104]'
-                                : 'bg-amber-100 text-amber-800'
-                            }`}
-                          >
-                            {inv.status}
-                          </span>
-                        </td>
-                        <td className="py-3 px-4 text-right">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setInventoryList((prev) =>
-                                prev.map((i) => (i.id === inv.id ? { ...i, qty: i.qty + 25, status: 'Aman' } : i))
-                              );
-                            }}
-                            className="px-3 py-1 rounded-full bg-white hover:bg-[#dee3ea] border border-[#dee3ea] text-xs font-bold text-[#2e6b1f] transition-colors"
-                          >
-                            + Tambah 25
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
+                    {vendorIngs.length > 0 ? (
+                      vendorIngs.map((ing) => (
+                        <tr key={ing.id}>
+                          <td className="py-3 px-4 font-bold text-[#171c21]">{ing.nama}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-[#171c21]">{ing.stok} {ing.satuan}</td>
+                          <td className="py-3 px-4">
+                            <span className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                              ing.stok > 10 ? 'bg-[#82c46c]/20 text-[#125104]' : 'bg-amber-100 text-amber-800'
+                            }`}>
+                              {ing.stok > 10 ? 'Aman' : 'Menipis'}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => handleDeleteIngredient(ing.id)}
+                              className="px-3 py-1 rounded-full bg-white hover:bg-red-50 border border-red-200 text-xs font-bold text-red-600 transition-colors"
+                            >
+                              Hapus
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    ) : (
+                      inventoryList.map((inv) => (
+                        <tr key={inv.id}>
+                          <td className="py-3 px-4 font-bold text-[#171c21]">{inv.item}</td>
+                          <td className="py-3 px-4 font-mono font-bold text-[#171c21]">{inv.qty} {inv.unit}</td>
+                          <td className="py-3 px-4">
+                            <span
+                              className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
+                                inv.status === 'Aman'
+                                  ? 'bg-[#82c46c]/20 text-[#125104]'
+                                  : 'bg-amber-100 text-amber-800'
+                              }`}
+                            >
+                              {inv.status}
+                            </span>
+                          </td>
+                          <td className="py-3 px-4 text-right">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setInventoryList((prev) =>
+                                  prev.map((i) => (i.id === inv.id ? { ...i, qty: i.qty + 25, status: 'Aman' } : i))
+                                );
+                              }}
+                              className="px-3 py-1 rounded-full bg-white hover:bg-[#dee3ea] border border-[#dee3ea] text-xs font-bold text-[#2e6b1f] transition-colors"
+                            >
+                              + Tambah 25
+                            </button>
+                          </td>
+                        </tr>
+                      ))
+                    )}
                   </tbody>
                 </table>
               </div>
@@ -920,90 +1470,137 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
             <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-[#dee3ea] space-y-6">
               <div>
                 <h3 className="text-lg font-bold text-[#171c21]">Peluang Tender RFQ &amp; Input Penawaran Custom</h3>
-                <p className="text-xs text-[#5b5f63]">Masukkan nominal harga penawaran per porsi dan catatan proposal sesuai kalkulasi dapur Anda.</p>
+                <p className="text-xs text-[#5b5f63]">Ajukan proposal harga penawaran per porsi dan fasilitas logistik dapur Anda.</p>
               </div>
 
-              <div className="p-6 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] space-y-5">
-                <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#dee3ea]">
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono text-xs font-bold text-[#171c21]">Tender RFQ-2026-089X</span>
-                      <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
-                        Tender Aktif &bull; Sisa 22 Menit
-                      </span>
-                    </div>
-                    <h4 className="text-base font-bold text-[#171c21] mt-1">
-                      150 Box Bento Rapat Direksi PT Mega Capital
-                    </h4>
-                    <span className="text-xs text-[#5b5f63]">Pagu Anggaran Klien: Rp 45.000 / pax &bull; Lokasi: SCBD Jakarta Selatan (4.2 km)</span>
-                  </div>
-                  <div className="text-right">
-                    <span className="text-[10px] text-[#5b5f63] block">Estimasi Nilai Tender</span>
-                    <span className="text-base font-extrabold text-[#2e6b1f]">Rp {(150 * customBidPrice).toLocaleString('id-ID')}</span>
-                  </div>
+              {bidSuccessNotif && (
+                <div className="p-4 bg-[#82c46c] text-[#125104] rounded-2xl text-xs font-bold flex items-center gap-2 animate-in fade-in">
+                  <span className="material-symbols-outlined text-[20px]">task_alt</span>
+                  <span>Proposal penawaran berhasil diajukan ke klien! Anda akan dinotifikasi jika terpilih.</span>
                 </div>
+              )}
 
-                {bidSubmitted ? (
-                  <div className="p-4 bg-[#82c46c] text-[#125104] rounded-2xl text-xs font-bold flex items-center justify-between">
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[20px]">task_alt</span>
-                      <span>Penawaran Bidding Rp {customBidPrice.toLocaleString('id-ID')} / pax Berhasil Terkirim ke PT Mega Capital!</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => setBidSubmitted(false)}
-                      className="text-xs underline font-bold"
-                    >
-                      Ubah Penawaran
-                    </button>
-                  </div>
-                ) : (
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <div>
-                      <label className="text-xs font-bold text-[#171c21] block mb-1">
-                        Nominal Harga Penawaran per Porsi (Rp):
-                      </label>
-                      <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#dee3ea]">
-                        <span className="text-xs font-bold text-[#5b5f63]">Rp</span>
-                        <input
-                          type="number"
-                          step={1000}
-                          min={25000}
-                          max={60000}
-                          value={customBidPrice}
-                          onChange={(e) => setCustomBidPrice(Number(e.target.value))}
-                          className="w-full bg-transparent text-sm font-bold text-[#171c21] outline-none"
-                        />
+              {openTenders.length > 0 ? (
+                <div className="space-y-4">
+                  {openTenders.map((tender) => (
+                    <div key={tender.id} className="p-6 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col md:flex-row md:items-center justify-between gap-4">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-xs font-bold text-[#171c21]">TENDER #{tender.id.slice(0, 8).toUpperCase()}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                            Tender Aktif &bull; {tender.kategoriAcara}
+                          </span>
+                        </div>
+                        <h4 className="text-base font-bold text-[#171c21] mt-1">
+                          {tender.ringkasanRFQ}
+                        </h4>
+                        <p className="text-xs text-[#5b5f63] mt-1">
+                          Kebutuhan: <strong>{tender.jumlahPorsi} Pax</strong> &bull; Pagu Klien: Rp {tender.budgetMaksimalPerPorsi?.toLocaleString('id-ID') || (tender.totalTargetBudget / tender.jumlahPorsi).toLocaleString('id-ID')} / pax
+                        </p>
+                        {tender.catatanKhusus && (
+                          <p className="text-[11px] text-[#5b5f63] italic mt-0.5">Catatan: {tender.catatanKhusus}</p>
+                        )}
                       </div>
-                      <span className="text-[10px] text-[#5b5f63] mt-1 block">Bebas sesuaikan harga penawaran agar kompetitif.</span>
-                    </div>
 
+                      <div className="text-right shrink-0">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setBiddingTender(tender);
+                            setVendorBidPrice(tender.budgetMaksimalPerPorsi || 42000);
+                          }}
+                          className="px-6 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-[#125104] transition-all shadow-md flex items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">gavel</span>
+                          <span>Ajukan Proposal Bidding</span>
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="p-6 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] space-y-5">
+                  <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 pb-4 border-b border-[#dee3ea]">
                     <div>
-                      <label className="text-xs font-bold text-[#171c21] block mb-1">
-                        Catatan &amp; Keunggulan Menu Dapur Anda:
-                      </label>
-                      <input
-                        type="text"
-                        value={customBidNote}
-                        onChange={(e) => setCustomBidNote(e.target.value)}
-                        className="w-full bg-white px-3 py-2 rounded-xl border border-[#dee3ea] text-xs text-[#171c21] outline-none"
-                        placeholder="Misal: Termasuk dessert buah, packaging food grade..."
-                      />
+                      <div className="flex items-center gap-2">
+                        <span className="font-mono text-xs font-bold text-[#171c21]">Tender RFQ-2026-089X</span>
+                        <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                          Tender Aktif &bull; Sisa 22 Menit
+                        </span>
+                      </div>
+                      <h4 className="text-base font-bold text-[#171c21] mt-1">
+                        150 Box Bento Rapat Direksi PT Mega Capital
+                      </h4>
+                      <span className="text-xs text-[#5b5f63]">Pagu Anggaran Klien: Rp 45.000 / pax &bull; Lokasi: SCBD Jakarta Selatan (4.2 km)</span>
                     </div>
+                    <div className="text-right">
+                      <span className="text-[10px] text-[#5b5f63] block">Estimasi Nilai Tender</span>
+                      <span className="text-base font-extrabold text-[#2e6b1f]">Rp {(150 * customBidPrice).toLocaleString('id-ID')}</span>
+                    </div>
+                  </div>
 
-                    <div className="md:col-span-2 pt-2 flex justify-end">
+                  {bidSubmitted ? (
+                    <div className="p-4 bg-[#82c46c] text-[#125104] rounded-2xl text-xs font-bold flex items-center justify-between">
+                      <div className="flex items-center gap-2">
+                        <span className="material-symbols-outlined text-[20px]">task_alt</span>
+                        <span>Penawaran Bidding Rp {customBidPrice.toLocaleString('id-ID')} / pax Berhasil Terkirim ke PT Mega Capital!</span>
+                      </div>
                       <button
                         type="button"
-                        onClick={() => setBidSubmitted(true)}
-                        className="px-6 py-3 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold hover:bg-[#94d87d] transition-all shadow-md flex items-center gap-2"
+                        onClick={() => setBidSubmitted(false)}
+                        className="text-xs underline font-bold"
                       >
-                        <span className="material-symbols-outlined text-[18px]">gavel</span>
-                        <span>Kirim Penawaran Bidding (Rp {customBidPrice.toLocaleString('id-ID')}/pax)</span>
+                        Ubah Penawaran
                       </button>
                     </div>
-                  </div>
-                )}
-              </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                      <div>
+                        <label className="text-xs font-bold text-[#171c21] block mb-1">
+                          Nominal Harga Penawaran per Porsi (Rp):
+                        </label>
+                        <div className="flex items-center gap-2 bg-white px-3 py-2 rounded-xl border border-[#dee3ea]">
+                          <span className="text-xs font-bold text-[#5b5f63]">Rp</span>
+                          <input
+                            type="number"
+                            step={1000}
+                            min={25000}
+                            max={60000}
+                            value={customBidPrice}
+                            onChange={(e) => setCustomBidPrice(Number(e.target.value))}
+                            className="w-full bg-transparent text-sm font-bold text-[#171c21] outline-none"
+                          />
+                        </div>
+                        <span className="text-[10px] text-[#5b5f63] mt-1 block">Bebas sesuaikan harga penawaran agar kompetitif.</span>
+                      </div>
+
+                      <div>
+                        <label className="text-xs font-bold text-[#171c21] block mb-1">
+                          Catatan &amp; Keunggulan Menu Dapur Anda:
+                        </label>
+                        <input
+                          type="text"
+                          value={customBidNote}
+                          onChange={(e) => setCustomBidNote(e.target.value)}
+                          className="w-full bg-white px-3 py-2 rounded-xl border border-[#dee3ea] text-xs text-[#171c21] outline-none"
+                          placeholder="Misal: Termasuk dessert buah, packaging food grade..."
+                        />
+                      </div>
+
+                      <div className="md:col-span-2 pt-2 flex justify-end">
+                        <button
+                          type="button"
+                          onClick={() => setBidSubmitted(true)}
+                          className="px-6 py-3 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold hover:bg-[#94d87d] transition-all shadow-md flex items-center gap-2"
+                        >
+                          <span className="material-symbols-outlined text-[18px]">gavel</span>
+                          <span>Kirim Penawaran Bidding (Rp {customBidPrice.toLocaleString('id-ID')}/pax)</span>
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
 
@@ -1405,6 +2002,351 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({ user, onOpenAuth, 
                 </div>
               )}
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────
+       *  MODAL 5: Client Tender Bids Review & Select Winner
+       * ─────────────────────────────────────────────────────────── */}
+      {activeBidsModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-[#dee3ea] relative max-h-[85vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setActiveBidsModal(null)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-xs text-[#5b5f63] hover:text-black border border-[#dee3ea]"
+            >
+              ✕
+            </button>
+
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-outlined text-[#2e6b1f] text-[24px]">gavel</span>
+              <h3 className="text-lg font-bold text-[#171c21]">Proposal Penawaran Masuk</h3>
+            </div>
+            <p className="text-xs text-[#5b5f63] mb-4">
+              Tender: <strong>{activeBidsModal.tender.ringkasanRFQ}</strong> ({activeBidsModal.tender.jumlahPorsi} Pax &bull; Pagu: Rp {activeBidsModal.tender.budgetMaksimalPerPorsi?.toLocaleString('id-ID')}/pax)
+            </p>
+
+            <div className="space-y-4">
+              {activeBidsModal.bids.length === 0 ? (
+                <div className="text-center py-8 text-xs text-[#5b5f63]">
+                  Belum ada penawaran yang diajukan oleh vendor untuk tender ini.
+                </div>
+              ) : (
+                activeBidsModal.bids.map((bid) => (
+                  <div key={bid.id} className="p-5 rounded-2xl bg-[#f0f4fb] border border-[#dee3ea] flex flex-col justify-between gap-3">
+                    <div className="flex items-start justify-between">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <h4 className="text-sm font-bold text-[#171c21]">{bid.vendor?.namaToko || 'Mitra Toko'}</h4>
+                          <span className="text-xs font-bold text-amber-600">★ {bid.vendor?.ratingRataRata || 4.9}</span>
+                          <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold">
+                            TERVERIFIKASI
+                          </span>
+                        </div>
+                        <p className="text-xs text-[#41493c] mt-2 leading-relaxed">
+                          <strong>Proposal Menu:</strong> {bid.proposalMenu}
+                        </p>
+                        {bid.catatanVendor && (
+                          <p className="text-[11px] text-[#5b5f63] mt-1">
+                            <em>Catatan: {bid.catatanVendor}</em>
+                          </p>
+                        )}
+                      </div>
+                      <div className="text-right shrink-0">
+                        <span className="text-[10px] text-[#5b5f63] block">Harga Ditawarkan</span>
+                        <span className="text-base font-extrabold text-[#2e6b1f]">
+                          Rp {bid.hargaPenawaran.toLocaleString('id-ID')} / pax
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="pt-2 border-t border-[#dee3ea] flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => handleAcceptBid(activeBidsModal.tender.id, bid.id)}
+                        className="px-5 py-2.5 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-black transition-all shadow-sm flex items-center gap-1.5"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">how_to_reg</span>
+                        <span>Pilih Pemenang &amp; Terbitkan PO</span>
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────
+       *  MODAL 6: Vendor Submit Bid Modal
+       * ─────────────────────────────────────────────────────────── */}
+      {biddingTender && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-[#dee3ea] relative">
+            <button
+              type="button"
+              onClick={() => setBiddingTender(null)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-xs text-[#5b5f63] hover:text-black border border-[#dee3ea]"
+            >
+              ✕
+            </button>
+
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-outlined text-[#2e6b1f] text-[24px]">gavel</span>
+              <h3 className="text-lg font-bold text-[#171c21]">Ajukan Penawaran Tender B2B</h3>
+            </div>
+            <p className="text-xs text-[#5b5f63] mb-4">
+              Tender: <strong>{biddingTender.ringkasanRFQ}</strong> ({biddingTender.jumlahPorsi} Pax &bull; Pagu: Rp {biddingTender.budgetMaksimalPerPorsi?.toLocaleString('id-ID')}/pax)
+            </p>
+
+            <form onSubmit={handleSubmitVendorBid} className="space-y-4">
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">
+                  Harga Penawaran Anda per Porsi (Rp):
+                </label>
+                <input
+                  type="number"
+                  min={10000}
+                  step={1000}
+                  value={vendorBidPrice}
+                  onChange={(e) => setVendorBidPrice(Number(e.target.value))}
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-bold text-[#171c21] border border-[#dee3ea] outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">
+                  Rincian Proposal Menu:
+                </label>
+                <textarea
+                  rows={3}
+                  value={vendorBidProposal}
+                  onChange={(e) => setVendorBidProposal(e.target.value)}
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs text-[#171c21] border border-[#dee3ea] outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">
+                  Catatan Fasilitas / Logistik:
+                </label>
+                <input
+                  type="text"
+                  value={vendorBidNote}
+                  onChange={(e) => setVendorBidNote(e.target.value)}
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs text-[#171c21] border border-[#dee3ea] outline-none"
+                />
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setBiddingTender(null)}
+                  className="px-5 py-3 rounded-full bg-[#f0f4fb] text-xs font-bold text-[#5b5f63]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  disabled={submittingBid}
+                  className="flex-1 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-black transition-all shadow-md flex items-center justify-center gap-2"
+                >
+                  {submittingBid ? 'Mengirim Proposal...' : 'Kirim Proposal Bidding Sekarang'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────
+       *  MODAL 7: Tambah Menu Manual
+       * ─────────────────────────────────────────────────────────── */}
+      {showAddMenuModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-[#dee3ea] relative">
+            <button
+              type="button"
+              onClick={() => setShowAddMenuModal(false)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-xs text-[#5b5f63] hover:text-black border border-[#dee3ea]"
+            >
+              ✕
+            </button>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-outlined text-[#2e6b1f] text-[24px]">restaurant_menu</span>
+              <h3 className="text-lg font-bold text-[#171c21]">Tambah Menu Etalase Toko</h3>
+            </div>
+            <p className="text-xs text-[#5b5f63] mb-4">
+              Daftarkan hidangan katering baru untuk ditampilkan di katalog FindFood.
+            </p>
+
+            <form onSubmit={handleCreateMenuManual} className="space-y-4">
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">Nama Hidangan Menu:</label>
+                <input
+                  type="text"
+                  value={newMenuForm.nama}
+                  onChange={(e) => setNewMenuForm({ ...newMenuForm, nama: e.target.value })}
+                  placeholder="Contoh: Paket Bento Beef Teriyaki Eksekutif"
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                  required
+                />
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">Kategori Hidangan:</label>
+                <select
+                  value={newMenuForm.kategori}
+                  onChange={(e) => setNewMenuForm({ ...newMenuForm, kategori: e.target.value })}
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                >
+                  <option value="bento">Bento Rapat Kantor</option>
+                  <option value="nusantara">Nusantara &amp; Prasmanan</option>
+                  <option value="healthy">Healthy &amp; Diet Kalori</option>
+                  <option value="snack">Snack Box &amp; Coffee Break</option>
+                  <option value="live">Live Cooking Stall</option>
+                </select>
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#171c21] block mb-1">Harga Jual (Rp):</label>
+                  <input
+                    type="number"
+                    step={1000}
+                    value={newMenuForm.harga}
+                    onChange={(e) => setNewMenuForm({ ...newMenuForm, harga: Number(e.target.value) })}
+                    className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-bold text-[#171c21] border border-[#dee3ea] outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#171c21] block mb-1">Perkiraan Modal HPP (Rp):</label>
+                  <input
+                    type="number"
+                    step={1000}
+                    value={newMenuForm.perkiraanModal}
+                    onChange={(e) => setNewMenuForm({ ...newMenuForm, perkiraanModal: Number(e.target.value) })}
+                    className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-bold text-[#171c21] border border-[#dee3ea] outline-none"
+                    required
+                  />
+                </div>
+              </div>
+
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">Deskripsi Hidangan:</label>
+                <textarea
+                  rows={2}
+                  value={newMenuForm.deskripsi}
+                  onChange={(e) => setNewMenuForm({ ...newMenuForm, deskripsi: e.target.value })}
+                  placeholder="Komposisi nasi pulen, lauk utama, pendamping sayur & sambal..."
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs text-[#171c21] border border-[#dee3ea] outline-none"
+                />
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddMenuModal(false)}
+                  className="px-5 py-3 rounded-full bg-[#f0f4fb] text-xs font-bold text-[#5b5f63]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-black transition-all shadow-md"
+                >
+                  Simpan &amp; Publikasikan Menu
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* ───────────────────────────────────────────────────────────
+       *  MODAL 8: Tambah Bahan Baku Manual
+       * ─────────────────────────────────────────────────────────── */}
+      {showAddIngModal && (
+        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in">
+          <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl border border-[#dee3ea] relative">
+            <button
+              type="button"
+              onClick={() => setShowAddIngModal(false)}
+              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-xs text-[#5b5f63] hover:text-black border border-[#dee3ea]"
+            >
+              ✕
+            </button>
+            <div className="flex items-center gap-2 mb-1">
+              <span className="material-symbols-outlined text-[#2e6b1f] text-[24px]">inventory_2</span>
+              <h3 className="text-lg font-bold text-[#171c21]">Tambah Bahan Baku Dapur</h3>
+            </div>
+            <p className="text-xs text-[#5b5f63] mb-4">
+              Catat persediaan bahan mentah untuk auto-sync kuota pesanan katering.
+            </p>
+
+            <form onSubmit={handleCreateIngredientManual} className="space-y-4">
+              <div>
+                <label className="text-xs font-bold text-[#171c21] block mb-1">Nama Bahan Baku:</label>
+                <input
+                  type="text"
+                  value={newIngForm.namaBahan}
+                  onChange={(e) => setNewIngForm({ ...newIngForm, namaBahan: e.target.value })}
+                  placeholder="Contoh: Beras Rojo Lele Organik"
+                  className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                  required
+                />
+              </div>
+
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="text-xs font-bold text-[#171c21] block mb-1">Jumlah Stok Awal:</label>
+                  <input
+                    type="number"
+                    value={newIngForm.stok}
+                    onChange={(e) => setNewIngForm({ ...newIngForm, stok: Number(e.target.value) })}
+                    className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-bold text-[#171c21] border border-[#dee3ea] outline-none"
+                    required
+                  />
+                </div>
+                <div>
+                  <label className="text-xs font-bold text-[#171c21] block mb-1">Satuan:</label>
+                  <select
+                    value={newIngForm.satuan}
+                    onChange={(e) => setNewIngForm({ ...newIngForm, satuan: e.target.value })}
+                    className="w-full bg-[#f0f4fb] p-3 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                  >
+                    <option value="kg">kg (Kilogram)</option>
+                    <option value="gram">gram</option>
+                    <option value="liter">liter</option>
+                    <option value="box">box / kemasan</option>
+                    <option value="ikat">ikat</option>
+                    <option value="butir">butir</option>
+                  </select>
+                </div>
+              </div>
+
+              <div className="pt-2 flex gap-3">
+                <button
+                  type="button"
+                  onClick={() => setShowAddIngModal(false)}
+                  className="px-5 py-3 rounded-full bg-[#f0f4fb] text-xs font-bold text-[#5b5f63]"
+                >
+                  Batal
+                </button>
+                <button
+                  type="submit"
+                  className="flex-1 py-3 rounded-full bg-[#2e6b1f] text-white text-xs font-bold hover:bg-black transition-all shadow-md"
+                >
+                  Simpan Bahan Baku
+                </button>
+              </div>
+            </form>
           </div>
         </div>
       )}
