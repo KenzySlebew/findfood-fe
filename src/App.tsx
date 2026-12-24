@@ -2,8 +2,6 @@ import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
 import { CheckCircle2 } from 'lucide-react';
 import './styles/editorial.css';
-import { Navbar } from './components/Navbar';
-import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
 import { CartDrawer } from './components/CartDrawer';
 import { EditorialLandingPage } from './pages/EditorialLandingPage';
@@ -14,7 +12,6 @@ import { DashboardPage } from './pages/DashboardPage';
 import { OrderTrackingPage } from './pages/OrderTrackingPage';
 import { AdminPage } from './pages/AdminPage';
 import {
-  api,
   clearStoredAuth,
   getStoredUser,
   setStoredToken,
@@ -22,8 +19,6 @@ import {
   saveRegisteredAccount,
 } from './services/api';
 import type { CartItem, MenuItem, SelectedQuote, User } from './types';
-
-const EDITORIAL_ROUTES = new Set(['/', '/katalog', '/ai-planner', '/pricing']);
 
 /* ───────── Scroll-to-top on route change ───────── */
 const ScrollToTop: React.FC = () => {
@@ -36,7 +31,6 @@ const ScrollToTop: React.FC = () => {
 
 interface AppShellProps {
   user: User | null;
-  backendOnline: boolean;
   totalCartCount: number;
   cartSubtotal: number;
   cartItems: CartItem[];
@@ -58,7 +52,6 @@ interface AppShellProps {
 
 const AppShell: React.FC<AppShellProps> = ({
   user,
-  backendOnline,
   totalCartCount,
   cartSubtotal,
   cartItems,
@@ -72,17 +65,8 @@ const AppShell: React.FC<AppShellProps> = ({
   onClearQuote,
   onLoginDemo,
 }) => {
-  const { pathname } = useLocation();
-  const isEditorialRoute = EDITORIAL_ROUTES.has(pathname);
-
   return (
-    <div
-      className={
-        isEditorialRoute
-          ? 'saji-editorial min-h-screen bg-[#152D18] text-[#F5F0E3] flex flex-col'
-          : 'min-h-screen bg-[#f7f9ff] text-[#171c21] flex flex-col font-sans selection:bg-[#82c46c]/40 selection:text-[#125104]'
-      }
-    >
+    <div className="saji-editorial min-h-screen bg-[#152D18] text-[#F5F0E3] flex flex-col">
       {/* Toast Alert */}
       {toastMessage && (
         <div
@@ -95,20 +79,8 @@ const AppShell: React.FC<AppShellProps> = ({
         </div>
       )}
 
-      {/* Keep legacy Navbar strictly for non-editorial operational routes (Phase 1B) */}
-      {!isEditorialRoute && (
-        <Navbar
-          user={user}
-          onOpenAuth={onOpenAuth}
-          onLogout={onLogout}
-          onOpenCart={onOpenCart}
-          cartCount={totalCartCount}
-          backendOnline={backendOnline}
-        />
-      )}
-
       {/* Main Content */}
-      <main className={isEditorialRoute ? 'w-full flex-1' : 'w-full pt-20 flex-1'}>
+      <main className="w-full flex-1">
         <Routes>
           <Route
             path="/"
@@ -172,27 +144,41 @@ const AppShell: React.FC<AppShellProps> = ({
             element={
               <DashboardPage
                 user={user}
+                cartCount={totalCartCount}
                 onOpenAuth={onOpenAuth}
+                onOpenCart={onOpenCart}
+                onLogout={onLogout}
                 onLoginDemo={onLoginDemo}
               />
             }
           />
-          <Route path="/tracking" element={<OrderTrackingPage />} />
+          <Route
+            path="/tracking"
+            element={
+              <OrderTrackingPage
+                user={user}
+                cartCount={totalCartCount}
+                onOpenAuth={onOpenAuth}
+                onOpenCart={onOpenCart}
+                onLogout={onLogout}
+              />
+            }
+          />
           <Route
             path="/admin"
             element={
               <AdminPage
                 user={user}
+                cartCount={totalCartCount}
                 onLoginDemo={onLoginDemo}
                 onOpenAuth={onOpenAuth}
+                onOpenCart={onOpenCart}
+                onLogout={onLogout}
               />
             }
           />
         </Routes>
       </main>
-
-      {/* Keep legacy Footer strictly for non-editorial operational routes (Phase 1B) */}
-      {!isEditorialRoute && <Footer />}
     </div>
   );
 };
@@ -205,8 +191,6 @@ export const App: React.FC = () => {
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
   const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
-
-  const [backendOnline, setBackendOnline] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -214,17 +198,6 @@ export const App: React.FC = () => {
     if (savedUser) {
       setUser(savedUser);
     }
-
-    api
-      .checkHealth()
-      .then((res) => {
-        if (res.data?.status === 'ONLINE' || res.success) {
-          setBackendOnline(true);
-        }
-      })
-      .catch(() => {
-        setBackendOnline(false);
-      });
   }, []);
 
   const showToast = (msg: string) => {
@@ -243,9 +216,13 @@ export const App: React.FC = () => {
     setUser(loggedUser);
     setStoredUser(loggedUser);
     saveRegisteredAccount(loggedUser);
-    showToast(
-      `Selamat datang, ${loggedUser.name}! (${loggedUser.role === 'VENDOR' ? 'Mitra Toko' : 'Client PIC'})`
-    );
+    const roleLabel =
+      loggedUser.role === 'SUPER_ADMIN'
+        ? 'Admin Platform'
+        : loggedUser.role === 'VENDOR'
+          ? 'Mitra Dapur'
+          : 'Client PIC';
+    showToast(`Selamat datang, ${loggedUser.name}! (${roleLabel})`);
   };
 
   const handleLoginDemo = (role: 'CLIENT' | 'VENDOR' | 'SUPER_ADMIN') => {
@@ -254,20 +231,20 @@ export const App: React.FC = () => {
         role === 'SUPER_ADMIN'
           ? 'usr_demo_admin'
           : role === 'VENDOR'
-          ? 'usr_demo_vendor'
-          : 'usr_demo_client',
+            ? 'usr_demo_vendor'
+            : 'usr_demo_client',
       email:
         role === 'SUPER_ADMIN'
-          ? 'superadmin@saji.ai'
+          ? 'admin.demo@saji.ai'
           : role === 'VENDOR'
-          ? 'chef.haryo@kurniaboga.com'
-          : 'sarah.wijaya@telkom.co.id',
+            ? 'mitra.demo@saji.ai'
+            : 'pic.demo@saji.ai',
       name:
         role === 'SUPER_ADMIN'
-          ? 'Super Admin Platform'
+          ? 'Super Admin Saji.AI'
           : role === 'VENDOR'
-          ? 'Chef Haryo (Kurnia Boga)'
-          : 'Sarah Wijaya (PT Telkom Indonesia)',
+            ? 'Chef Haryo (Kurnia Boga)'
+            : 'Demo Client PIC',
       role,
       namaToko: role === 'VENDOR' ? 'Kurnia Boga Mandiri' : undefined,
       alamatToko: role === 'VENDOR' ? 'Jl. Kemang Raya No. 42, Jakarta Selatan' : undefined,
@@ -340,7 +317,6 @@ export const App: React.FC = () => {
       <ScrollToTop />
       <AppShell
         user={user}
-        backendOnline={backendOnline}
         totalCartCount={totalCartCount}
         cartSubtotal={cartSubtotal}
         cartItems={cartItems}

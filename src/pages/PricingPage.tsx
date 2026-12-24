@@ -141,6 +141,7 @@ export const PricingPage: React.FC<PricingPageProps> = ({
   const [currentStep, setCurrentStep] = useState<number>(1);
   const [escrowSimulated, setEscrowSimulated] = useState(false);
   const [otpCode, setOtpCode] = useState('8921');
+  const [otpError, setOtpError] = useState<string | null>(null);
   const [otpVerified, setOtpVerified] = useState(false);
   const [showProformaModal, setShowProformaModal] = useState(false);
 
@@ -192,10 +193,13 @@ export const PricingPage: React.FC<PricingPageProps> = ({
 
   const handleVerifyOtp = (e: React.FormEvent) => {
     e.preventDefault();
-    if (otpCode.trim().length >= 4) {
-      setOtpVerified(true);
-      setCurrentStep(5);
+    if (otpCode.trim().length < 4) {
+      setOtpError('Masukkan minimal 4 digit kode serah terima (contoh: 8921).');
+      return;
     }
+    setOtpError(null);
+    setOtpVerified(true);
+    setCurrentStep(5);
   };
 
   return (
@@ -418,6 +422,22 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                       </div>
                     ))}
                   </div>
+
+                  {selectedQuote && (
+                    <div className="p-3.5 rounded-[14px] bg-[#C9B48B]/30 border border-[#152D18]/14 flex flex-wrap items-center justify-between gap-2 text-[12px]">
+                      <span className="text-[#152D18]">
+                        Keranjang aktif diprioritaskan. Paket tersimpan lainnya:{' '}
+                        <strong>{selectedQuote.title}</strong>.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onClearQuote}
+                        className="font-bold underline text-[#152D18] ed-focus-dark"
+                      >
+                        Hapus paket
+                      </button>
+                    </div>
+                  )}
                 </>
               )}
 
@@ -745,24 +765,36 @@ export const PricingPage: React.FC<PricingPageProps> = ({
                     </button>
                   </div>
                 ) : (
-                  <form onSubmit={handleVerifyOtp} className="flex items-center gap-2">
-                    <label htmlFor="pricing-otp-input" className="sr-only">
-                      Kode OTP serah terima
-                    </label>
-                    <input
-                      id="pricing-otp-input"
-                      type="text"
-                      value={otpCode}
-                      onChange={(e) => setOtpCode(e.target.value)}
-                      placeholder="Contoh: 8921"
-                      className="w-28 bg-[#FBF8F1] px-3 py-2.5 rounded-[12px] text-sm font-bold text-center text-[#152D18] border border-[#152D18]/18 ed-tabular ed-focus-dark"
-                    />
-                    <button
-                      type="submit"
-                      className="flex-1 min-h-[44px] px-4 rounded-full bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC] text-xs font-bold transition-colors"
-                    >
-                      Simulasikan Validasi OTP
-                    </button>
+                  <form onSubmit={handleVerifyOtp} className="space-y-2">
+                    <div className="flex items-center gap-2">
+                      <label htmlFor="pricing-otp-input" className="sr-only">
+                        Kode OTP serah terima
+                      </label>
+                      <input
+                        id="pricing-otp-input"
+                        type="text"
+                        value={otpCode}
+                        aria-invalid={Boolean(otpError)}
+                        aria-describedby={otpError ? 'pricing-otp-error' : undefined}
+                        onChange={(e) => {
+                          setOtpCode(e.target.value);
+                          if (otpError) setOtpError(null);
+                        }}
+                        placeholder="Contoh: 8921"
+                        className="w-28 bg-[#FBF8F1] px-3 py-2.5 rounded-[12px] text-sm font-bold text-center text-[#152D18] border border-[#152D18]/18 ed-tabular ed-focus-dark"
+                      />
+                      <button
+                        type="submit"
+                        className="flex-1 min-h-[44px] px-4 rounded-full bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC] text-xs font-bold transition-colors"
+                      >
+                        Simulasikan Validasi OTP
+                      </button>
+                    </div>
+                    {otpError && (
+                      <p id="pricing-otp-error" role="alert" className="text-[12px] font-medium text-[#C8331B]">
+                        {otpError}
+                      </p>
+                    )}
                   </form>
                 )}
               </div>

@@ -131,6 +131,11 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
           <div className="flex items-center gap-2 pl-2 border-l border-current/25">
             <Link
               to={user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard'}
+              aria-current={
+                pathname === (user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard')
+                  ? 'page'
+                  : undefined
+              }
               className="inline-flex items-center gap-1.5 px-2 py-2 text-[13px] font-semibold transition-opacity duration-200 hover:opacity-75"
             >
               {user.role === 'SUPER_ADMIN' ? (
@@ -219,21 +224,31 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
             </>
           ) : (
             <>
-              <Link to="/" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
-                Beranda
-              </Link>
-              <Link to="/katalog" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
-                Katalog Hidangan
-              </Link>
-              <Link to="/ai-planner" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
-                AI Smart Planner
-              </Link>
-              <Link to="/pricing" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
-                Paket &amp; Harga
-              </Link>
-              <Link to="/tracking" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
-                Lacak Pesanan
-              </Link>
+              {(
+                [
+                  { to: '/', label: 'Beranda' },
+                  { to: '/katalog', label: 'Katalog Hidangan' },
+                  { to: '/ai-planner', label: 'AI Smart Planner' },
+                  { to: '/pricing', label: 'Paket & Harga' },
+                  { to: '/tracking', label: 'Lacak Pesanan' },
+                ] as const
+              ).map((item) => {
+                const active = pathname === item.to;
+                return (
+                  <Link
+                    key={item.to}
+                    to={item.to}
+                    aria-current={active ? 'page' : undefined}
+                    onClick={() => setMobileOpen(false)}
+                    className={`text-sm min-h-[44px] flex items-center justify-between px-3 rounded-[12px] ${
+                      active ? 'font-bold bg-[#1E3C22] text-[#C8E29D]' : 'font-medium text-[#F5F0E3]'
+                    }`}
+                  >
+                    <span>{item.label}</span>
+                    {active && <span className="text-[11px] font-bold">Aktif</span>}
+                  </Link>
+                );
+              })}
             </>
           )}
 
@@ -242,10 +257,15 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
               <>
                 <Link
                   to={user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard'}
+                  aria-current={
+                    pathname === (user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard')
+                      ? 'page'
+                      : undefined
+                  }
                   onClick={() => setMobileOpen(false)}
                   className="text-sm font-semibold text-[#C8E29D] min-h-[44px] flex items-center"
                 >
-                  Dashboard ({user.name.split(' ')[0]})
+                  {user.role === 'SUPER_ADMIN' ? 'Konsol Admin' : `Dashboard (${user.name.split(' ')[0]})`}
                 </Link>
                 <button
                   type="button"

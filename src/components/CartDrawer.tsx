@@ -433,6 +433,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   id="cart-pic-name"
                   type="text"
                   value={recipientName}
+                  aria-invalid={Boolean(fieldErrors.recipientName)}
+                  aria-describedby={fieldErrors.recipientName ? 'cart-pic-name-err' : undefined}
                   onChange={(e) => {
                     setRecipientName(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, recipientName: undefined }));
@@ -441,7 +443,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
                 {fieldErrors.recipientName && (
-                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.recipientName}</p>
+                  <p id="cart-pic-name-err" role="alert" className="text-[12px] text-[#C8331B] font-medium">
+                    {fieldErrors.recipientName}
+                  </p>
                 )}
               </div>
 
@@ -453,6 +457,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   id="cart-pic-phone"
                   type="tel"
                   value={recipientPhone}
+                  aria-invalid={Boolean(fieldErrors.recipientPhone)}
+                  aria-describedby={fieldErrors.recipientPhone ? 'cart-pic-phone-err' : undefined}
                   onChange={(e) => {
                     setRecipientPhone(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, recipientPhone: undefined }));
@@ -461,7 +467,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
                 {fieldErrors.recipientPhone && (
-                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.recipientPhone}</p>
+                  <p id="cart-pic-phone-err" role="alert" className="text-[12px] text-[#C8331B] font-medium">
+                    {fieldErrors.recipientPhone}
+                  </p>
                 )}
               </div>
 
@@ -473,6 +481,8 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   id="cart-address"
                   rows={2}
                   value={deliveryAddress}
+                  aria-invalid={Boolean(fieldErrors.deliveryAddress)}
+                  aria-describedby={fieldErrors.deliveryAddress ? 'cart-address-err' : undefined}
                   onChange={(e) => {
                     setDeliveryAddress(e.target.value);
                     setFieldErrors((prev) => ({ ...prev, deliveryAddress: undefined }));
@@ -481,7 +491,9 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
                 {fieldErrors.deliveryAddress && (
-                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.deliveryAddress}</p>
+                  <p id="cart-address-err" role="alert" className="text-[12px] text-[#C8331B] font-medium">
+                    {fieldErrors.deliveryAddress}
+                  </p>
                 )}
               </div>
 
