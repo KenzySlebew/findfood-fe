@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { AlertCircle, Building2, Loader2, Lock, Store, X } from 'lucide-react';
 import { api, setStoredToken, setStoredUser, saveRegisteredAccount } from '../services/api';
 import type { User } from '../types';
 
@@ -17,7 +18,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 }) => {
   const [tab, setTab] = useState<'login' | 'register'>(initialTab);
   const [role, setRole] = useState<'CLIENT' | 'VENDOR'>('CLIENT');
-  
+
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [name, setName] = useState('');
@@ -88,59 +89,72 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs">
-      <div className="bg-white rounded-3xl max-w-md w-full p-6 sm:p-8 shadow-2xl relative border border-[#dee3ea]">
-        
-        {/* Close Button */}
+    <div
+      className="saji-editorial-overlay fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#152D18]/70"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="auth-modal-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="bg-[#FBF8F1] text-[#152D18] rounded-[28px] max-w-md w-full p-5 sm:p-6 shadow-2xl relative border border-[#152D18]/16 max-h-[94vh] overflow-y-auto">
         <button
           type="button"
           onClick={onClose}
-          className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-[#5b5f63] hover:text-black transition-colors"
+          aria-label="Tutup dialog akun"
+          className="absolute top-4 right-4 w-11 h-11 rounded-full bg-[#F5F0E3] flex items-center justify-center text-[#152D18] hover:bg-[#C8E29D]/50 transition-colors ed-focus-dark"
         >
-          ✕
+          <X className="w-5 h-5" aria-hidden="true" />
         </button>
 
         {/* Modal Header */}
-        <div className="text-center mb-6">
-          <div className="w-12 h-12 rounded-full bg-[#82c46c]/20 text-[#2e6b1f] flex items-center justify-center mx-auto mb-3">
-            <span className="material-symbols-outlined text-[28px]">lock</span>
+        <div className="mb-4 pr-10 flex items-center gap-3">
+          <div className="w-10 h-10 rounded-full bg-[#152D18] text-[#C8E29D] flex items-center justify-center shrink-0">
+            <Lock className="w-4 h-4" aria-hidden="true" />
           </div>
-          <h3 className="text-2xl font-bold text-[#171c21] tracking-tight">
-            {tab === 'login' ? 'Masuk ke Saji.AI' : 'Daftar Akun Baru'}
-          </h3>
-          <p className="text-xs text-[#5b5f63] mt-1">
-            {tab === 'login'
-              ? 'Akses dashboard pesanan katering Anda'
-              : 'Bergabung sebagai Pembeli (Client) atau Mitra Dapur (Vendor)'}
-          </p>
+          <div>
+            <h2 id="auth-modal-title" className="ed-font-display font-black text-2xl text-[#152D18] tracking-tight leading-tight">
+              {tab === 'login' ? 'Masuk ke Saji.AI.' : 'Daftar Akun Baru.'}
+            </h2>
+            <p className="text-[13px] text-[#465445] mt-0.5">
+              {tab === 'login'
+                ? 'Kelola pesanan acara, tender RFQ, atau katalog dapur.'
+                : 'Pilih peran sebagai Penyelenggara atau Mitra Dapur.'}
+            </p>
+          </div>
         </div>
 
         {/* Tab Toggle */}
-        <div className="flex bg-[#f0f4fb] p-1 rounded-full mb-6">
+        <div className="grid grid-cols-2 bg-[#F5F0E3] p-1 rounded-full mb-4 border border-[#152D18]/12" role="tablist">
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'login'}
             onClick={() => {
               setTab('login');
               setErrorMsg(null);
             }}
-            className={`flex-1 py-2 text-xs font-bold rounded-full transition-all ${
+            className={`min-h-[40px] text-[13px] font-bold rounded-full transition-colors ed-focus-dark ${
               tab === 'login'
-                ? 'bg-white text-[#171c21] shadow-xs'
-                : 'text-[#5b5f63] hover:text-[#171c21]'
+                ? 'bg-[#152D18] text-[#FAF6EC]'
+                : 'text-[#465445] hover:text-[#152D18]'
             }`}
           >
             Masuk
           </button>
           <button
             type="button"
+            role="tab"
+            aria-selected={tab === 'register'}
             onClick={() => {
               setTab('register');
               setErrorMsg(null);
             }}
-            className={`flex-1 py-2 text-xs font-bold rounded-full transition-all ${
+            className={`min-h-[40px] text-[13px] font-bold rounded-full transition-colors ed-focus-dark ${
               tab === 'register'
-                ? 'bg-white text-[#171c21] shadow-xs'
-                : 'text-[#5b5f63] hover:text-[#171c21]'
+                ? 'bg-[#152D18] text-[#FAF6EC]'
+                : 'text-[#465445] hover:text-[#152D18]'
             }`}
           >
             Daftar
@@ -149,135 +163,94 @@ export const AuthModal: React.FC<AuthModalProps> = ({
 
         {/* Error Alert */}
         {errorMsg && (
-          <div className="mb-4 p-3 rounded-2xl bg-red-50 border border-red-200 text-red-700 text-xs flex items-center gap-2">
-            <span className="material-symbols-outlined text-[16px]">error</span>
+          <div
+            role="alert"
+            className="mb-4 p-3 rounded-[14px] bg-[#C8331B]/10 border border-[#C8331B]/30 text-[#991B1B] text-[13px] flex items-start gap-2"
+          >
+            <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
             <span>{errorMsg}</span>
           </div>
         )}
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          
-          {tab === 'login' && (
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-bold text-[#171c21]">
-                  Masuk Sebagai:
-                </label>
-                <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#82c46c] text-[#125104]">
-                  {role === 'VENDOR' ? 'Mitra Toko Dapur' : 'Client Korporat'}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => setRole('CLIENT')}
-                  className={`py-2 px-3 rounded-2xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                    role === 'CLIENT'
-                      ? 'border-[#2e6b1f] bg-[#82c46c]/20 text-[#125104] ring-2 ring-[#82c46c]/40 font-extrabold'
-                      : 'border-[#dee3ea] text-[#5b5f63] hover:bg-[#f7f9ff]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]">business</span>
-                  <span>Client PIC</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRole('VENDOR')}
-                  className={`py-2 px-3 rounded-2xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                    role === 'VENDOR'
-                      ? 'border-[#2e6b1f] bg-[#82c46c]/20 text-[#125104] ring-2 ring-[#82c46c]/40 font-extrabold'
-                      : 'border-[#dee3ea] text-[#5b5f63] hover:bg-[#f7f9ff]'
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[16px]">storefront</span>
-                  <span>Mitra Toko</span>
-                </button>
-              </div>
+        <form onSubmit={handleSubmit} className="space-y-3">
+          <div>
+            <span className="text-[13px] font-bold text-[#152D18] block mb-1.5">
+              {tab === 'login' ? 'Masuk sebagai' : 'Mendaftar sebagai'}
+            </span>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setRole('CLIENT')}
+                aria-pressed={role === 'CLIENT'}
+                className={`min-h-[44px] px-3 rounded-[14px] text-[13px] font-bold border transition-colors flex items-center justify-center gap-2 ed-focus-dark ${
+                  role === 'CLIENT'
+                    ? 'border-[#152D18] bg-[#C8E29D] text-[#152D18]'
+                    : 'border-[#152D18]/15 bg-[#F5F0E3] text-[#465445] hover:text-[#152D18]'
+                }`}
+              >
+                <Building2 className="w-4 h-4" aria-hidden="true" />
+                <span>Client PIC</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setRole('VENDOR')}
+                aria-pressed={role === 'VENDOR'}
+                className={`min-h-[44px] px-3 rounded-[14px] text-[13px] font-bold border transition-colors flex items-center justify-center gap-2 ed-focus-dark ${
+                  role === 'VENDOR'
+                    ? 'border-[#152D18] bg-[#C8E29D] text-[#152D18]'
+                    : 'border-[#152D18]/15 bg-[#F5F0E3] text-[#465445] hover:text-[#152D18]'
+                }`}
+              >
+                <Store className="w-4 h-4" aria-hidden="true" />
+                <span>Mitra Dapur</span>
+              </button>
             </div>
-          )}
+          </div>
 
           {tab === 'register' && (
             <>
-              {/* Role Toggle for Register */}
               <div>
-                <div className="flex items-center justify-between mb-1.5">
-                  <label className="text-xs font-bold text-[#171c21]">
-                    Mendaftar Sebagai:
-                  </label>
-                  <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-[#82c46c] text-[#125104]">
-                    {role === 'VENDOR' ? '✓ Mitra Toko Dapur' : '✓ Client Korporat'}
-                  </span>
-                </div>
-                <div className="grid grid-cols-2 gap-2">
-                  <button
-                    type="button"
-                    onClick={() => setRole('CLIENT')}
-                    className={`py-2.5 px-3 rounded-2xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                      role === 'CLIENT'
-                        ? 'border-[#2e6b1f] bg-[#82c46c]/20 text-[#125104] ring-2 ring-[#82c46c]/40 font-extrabold shadow-xs'
-                        : 'border-[#dee3ea] text-[#5b5f63] hover:bg-[#f7f9ff]'
-                    }`}
-                  >
-                    <span>👤 Client (Penyelenggara)</span>
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setRole('VENDOR')}
-                    className={`py-2.5 px-3 rounded-2xl text-xs font-bold border transition-all flex items-center justify-center gap-1.5 ${
-                      role === 'VENDOR'
-                        ? 'border-[#2e6b1f] bg-[#82c46c]/20 text-[#125104] ring-2 ring-[#82c46c]/40 font-extrabold shadow-xs'
-                        : 'border-[#dee3ea] text-[#5b5f63] hover:bg-[#f7f9ff]'
-                    }`}
-                  >
-                    <span>🍳 Vendor (Mitra Toko)</span>
-                  </button>
-                </div>
-                <p className="text-[11px] text-[#5b5f63] mt-1.5 italic">
-                  {role === 'VENDOR'
-                    ? '• Akun Anda akan memiliki akses edit katalog, kelola inventaris dapur, dan terima tender B2B.'
-                    : '• Akun Anda akan memiliki akses pemesanan acara, lacak pengiriman kurir, dan faktur pajak DJP.'}
-                </p>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-[#171c21] mb-1">
+                <label htmlFor="auth-name" className="block text-[13px] font-bold text-[#152D18] mb-1">
                   Nama Lengkap / Penanggung Jawab
                 </label>
                 <input
+                  id="auth-name"
                   type="text"
                   required
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="Contoh: Budi Santoso"
-                  className="w-full px-4 py-2.5 rounded-full border border-[#dee3ea] text-xs sm:text-sm focus:outline-none focus:border-[#2e6b1f] bg-[#f7f9ff]"
+                  placeholder="Nama lengkap Anda"
+                  className="w-full px-3.5 py-2.5 rounded-[14px] border border-[#152D18]/16 text-sm bg-[#F5F0E3] text-[#152D18] placeholder:text-[#465445] ed-focus-dark"
                 />
               </div>
 
               {role === 'VENDOR' && (
                 <>
                   <div>
-                    <label className="block text-xs font-bold text-[#171c21] mb-1">
-                      Nama Toko / Usaha Katering <span className="text-red-500">*</span>
+                    <label htmlFor="auth-store-name" className="block text-[13px] font-bold text-[#152D18] mb-1">
+                      Nama Toko / Usaha Katering
                     </label>
                     <input
+                      id="auth-store-name"
                       type="text"
                       required
                       value={namaToko}
                       onChange={(e) => setNamaToko(e.target.value)}
-                      placeholder="Contoh: Berkah Rasa Katering"
-                      className="w-full px-4 py-2.5 rounded-full border border-[#2e6b1f] text-xs sm:text-sm focus:outline-none bg-white shadow-xs font-semibold"
+                      placeholder="Nama dapur atau usaha katering"
+                      className="w-full px-3.5 py-2.5 rounded-[14px] border border-[#152D18]/25 text-sm bg-[#F5F0E3] text-[#152D18] placeholder:text-[#465445] ed-focus-dark"
                     />
                   </div>
                   <div>
-                    <label className="block text-xs font-bold text-[#171c21] mb-1">
+                    <label htmlFor="auth-store-address" className="block text-[13px] font-bold text-[#152D18] mb-1">
                       Alamat Dapur Operasional
                     </label>
                     <input
+                      id="auth-store-address"
                       type="text"
                       value={alamatToko}
                       onChange={(e) => setAlamatToko(e.target.value)}
-                      placeholder="Contoh: Jl. Melati No. 8, Jakarta Selatan"
-                      className="w-full px-4 py-2.5 rounded-full border border-[#dee3ea] text-xs sm:text-sm focus:outline-none focus:border-[#2e6b1f] bg-[#f7f9ff]"
+                      placeholder="Jalan, kelurahan, kota"
+                      className="w-full px-3.5 py-2.5 rounded-[14px] border border-[#152D18]/16 text-sm bg-[#F5F0E3] text-[#152D18] placeholder:text-[#465445] ed-focus-dark"
                     />
                   </div>
                 </>
@@ -286,64 +259,64 @@ export const AuthModal: React.FC<AuthModalProps> = ({
           )}
 
           <div>
-            <label className="block text-xs font-bold text-[#171c21] mb-1">
+            <label htmlFor="auth-email" className="block text-[13px] font-bold text-[#152D18] mb-1">
               Email
             </label>
             <input
+              id="auth-email"
               type="email"
               required
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="nama@email.com"
-              className="w-full px-4 py-2.5 rounded-full border border-[#dee3ea] text-xs sm:text-sm focus:outline-none focus:border-[#2e6b1f] bg-[#f7f9ff]"
+              className="w-full px-3.5 py-2.5 rounded-[14px] border border-[#152D18]/16 text-sm bg-[#F5F0E3] text-[#152D18] placeholder:text-[#465445] ed-focus-dark"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-bold text-[#171c21] mb-1">
+            <label htmlFor="auth-password" className="block text-[13px] font-bold text-[#152D18] mb-1">
               Kata Sandi
             </label>
             <input
+              id="auth-password"
               type="password"
               required
               minLength={6}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Minimal 6 karakter"
-              className="w-full px-4 py-2.5 rounded-full border border-[#dee3ea] text-xs sm:text-sm focus:outline-none focus:border-[#2e6b1f] bg-[#f7f9ff]"
+              className="w-full px-3.5 py-2.5 rounded-[14px] border border-[#152D18]/16 text-sm bg-[#F5F0E3] text-[#152D18] placeholder:text-[#465445] ed-focus-dark"
             />
           </div>
 
           <button
             type="submit"
             disabled={loading}
-            className="w-full py-3.5 rounded-full bg-[#82c46c] text-[#125104] font-bold text-sm shadow-md hover:scale-[1.01] transition-transform disabled:opacity-50 mt-2 flex items-center justify-center gap-2"
+            className="w-full min-h-[46px] rounded-full bg-[#C83814] hover:bg-[#AD2F0F] text-[#FAF6EC] font-bold text-sm transition-colors disabled:opacity-50 mt-2 flex items-center justify-center gap-2"
           >
-            {loading && <span className="animate-spin text-sm">⏳</span>}
-            {tab === 'login' ? 'Masuk Sekarang' : 'Daftarkan Akun'}
+            {loading && <Loader2 className="w-4 h-4 animate-spin" aria-hidden="true" />}
+            <span>{tab === 'login' ? 'Masuk Sekarang' : 'Daftarkan Akun'}</span>
           </button>
         </form>
 
-        <div className="text-center mt-4">
-          <span className="text-xs text-[#5b5f63]">
-            {tab === 'login' ? 'Belum punya akun? ' : 'Sudah punya akun? '}
-            <button
-              type="button"
-              onClick={() => {
-                setTab(tab === 'login' ? 'register' : 'login');
-                setErrorMsg(null);
-              }}
-              className="font-bold text-[#2e6b1f] hover:underline"
-            >
-              {tab === 'login' ? 'Daftar di sini' : 'Masuk di sini'}
-            </button>
-          </span>
+        <div className="text-center mt-4 text-[13px] text-[#465445]">
+          {tab === 'login' ? 'Belum punya akun? ' : 'Sudah punya akun? '}
+          <button
+            type="button"
+            onClick={() => {
+              setTab(tab === 'login' ? 'register' : 'login');
+              setErrorMsg(null);
+            }}
+            className="font-bold text-[#152D18] underline ed-focus-dark"
+          >
+            {tab === 'login' ? 'Daftar di sini' : 'Masuk di sini'}
+          </button>
         </div>
 
-        {/* Quick Demo Login Option */}
-        <div className="mt-5 pt-4 border-t border-[#eaeef5]">
-          <span className="text-[10px] font-bold text-[#5b5f63] uppercase tracking-wider block text-center mb-2">
-            Akses Demo Cepat (1-Klik Masuk):
+        {/* Mode Demo Pengujian */}
+        <div className="mt-5 pt-4 border-t border-[#152D18]/12">
+          <span className="text-[12px] font-bold text-[#465445] block text-center mb-2.5">
+            Mode Demo Pengujian (1-Klik Masuk)
           </span>
           <div className="grid grid-cols-2 gap-2">
             <button
@@ -351,8 +324,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
               onClick={() => {
                 const demoClient: User = {
                   id: 'demo-client-1',
-                  name: 'Sarah Wijaya (PIC Kantor)',
-                  email: 'sarah.pic@megacapital.co.id',
+                  name: 'Demo Client PIC',
+                  email: 'demo.client@saji.ai',
                   role: 'CLIENT',
                 };
                 setStoredToken('mock-jwt-token-client');
@@ -361,9 +334,9 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 onSuccess(demoClient);
                 onClose();
               }}
-              className="py-2 px-3 rounded-xl bg-[#f0f4fb] hover:bg-[#eaeef5] text-xs font-bold text-[#171c21] flex items-center justify-center gap-1.5 border border-[#dee3ea]"
+              className="min-h-[44px] px-3 rounded-[14px] bg-[#F5F0E3] hover:bg-[#C8E29D]/50 text-[13px] font-bold text-[#152D18] flex items-center justify-center gap-1.5 border border-[#152D18]/14 transition-colors ed-focus-dark"
             >
-              <span className="material-symbols-outlined text-[16px] text-[#2e6b1f]">business</span>
+              <Building2 className="w-4 h-4" aria-hidden="true" />
               <span>Demo Client</span>
             </button>
             <button
@@ -372,7 +345,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 const demoVendor: User = {
                   id: 'demo-vendor-1',
                   name: 'Kurnia Boga Mandiri',
-                  email: 'halo@kurniaboga.com',
+                  email: 'demo.vendor@saji.ai',
                   role: 'VENDOR',
                   namaToko: 'Kurnia Boga Mandiri',
                   alamatToko: 'Kebayoran Baru, Jakarta Selatan',
@@ -391,14 +364,13 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 onSuccess(demoVendor);
                 onClose();
               }}
-              className="py-2 px-3 rounded-xl bg-[#f0f4fb] hover:bg-[#eaeef5] text-xs font-bold text-[#171c21] flex items-center justify-center gap-1.5 border border-[#dee3ea]"
+              className="min-h-[44px] px-3 rounded-[14px] bg-[#F5F0E3] hover:bg-[#C8E29D]/50 text-[13px] font-bold text-[#152D18] flex items-center justify-center gap-1.5 border border-[#152D18]/14 transition-colors ed-focus-dark"
             >
-              <span className="material-symbols-outlined text-[16px] text-[#2e6b1f]">storefront</span>
+              <Store className="w-4 h-4" aria-hidden="true" />
               <span>Demo Vendor</span>
             </button>
           </div>
         </div>
-
       </div>
     </div>
   );

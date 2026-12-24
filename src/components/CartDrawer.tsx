@@ -1,45 +1,80 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import type { CartItem, PaymentMethod } from '../types';
+import {
+  AlertCircle,
+  ArrowRight,
+  Check,
+  CheckCircle2,
+  Copy,
+  Lock,
+  MapPin,
+  Minus,
+  Plus,
+  QrCode,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
+import type { CartItem, PaymentMethod, User } from '../types';
 import { api, getStoredUser } from '../services/api';
+import { formatRupiah } from '../utils/editorialLogic';
+import {
+  computeCheckoutTotals,
+  resolveCartStepOnClose,
+  resolveOrderPersistenceMode,
+  validateCheckoutForm,
+  type CartStep,
+  type CheckoutFormInput,
+  type OrderPersistenceMode,
+} from '../utils/plannerPricingLogic';
 
 interface CartDrawerProps {
   isOpen: boolean;
   onClose: () => void;
   items: CartItem[];
+  user?: User | null;
+  onOpenAuth?: (tab?: 'login' | 'register') => void;
   onUpdateQty: (dishId: string, delta: number) => void;
   onRemoveItem: (dishId: string) => void;
   onClearCart: () => void;
 }
 
+const STEP_LABELS: ReadonlyArray<{ id: 'cart' | 'checkout' | 'payment' | 'success'; label: string }> = [
+  { id: 'cart', label: 'Keranjang' },
+  { id: 'checkout', label: 'Pengiriman' },
+  { id: 'payment', label: 'Pembayaran' },
+  { id: 'success', label: 'Selesai' },
+];
+
 export const CartDrawer: React.FC<CartDrawerProps> = ({
   isOpen,
   onClose,
   items,
+  user,
+  onOpenAuth,
   onUpdateQty,
   onRemoveItem,
   onClearCart,
 }) => {
   const navigate = useNavigate();
-  const currentUser = getStoredUser();
+  const activeUser = user ?? getStoredUser();
 
-  // Step state
-  const [step, setStep] = useState<'cart' | 'checkout' | 'payment' | 'success'>('cart');
+  const [step, setStep] = useState<CartStep>('cart');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<keyof CheckoutFormInput, string>>>({});
+  const [copiedVa, setCopiedVa] = useState(false);
 
-  // Checkout Form State
-  const [recipientName, setRecipientName] = useState(currentUser?.name || 'Sarah Wijaya');
-  const [recipientPhone, setRecipientPhone] = useState(currentUser?.nomorTelepon || '0811-9288-7254');
-  const [deliveryAddress, setDeliveryAddress] = useState(
-    'Menara Sahid Sudirman Lt. 24, Jl. Jend. Sudirman No. 86, Jakarta Pusat'
-  );
+  const [recipientName, setRecipientName] = useState(activeUser?.name || '');
+  const [recipientPhone, setRecipientPhone] = useState(activeUser?.nomorTelepon || '');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
   const [deliveryTime, setDeliveryTime] = useState('11:30');
-  const [orderNotes, setOrderNotes] = useState('Mohon tiba H-30 menit sebelum acara, kirim ke Lobby VIP.');
+  const [orderNotes, setOrderNotes] = useState('');
   const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>('qris');
 
-  // Completed / Active Order Data
-  const [activeOrderId, setActiveOrderId] = useState<string>('');
+  const [persistenceMode, setPersistenceMode] = useState<OrderPersistenceMode>('simulated_offline');
+  const [activeOrderId, setActiveOrderId] = useState('');
   const [activePaymentData, setActivePaymentData] = useState<{
     qrImageUrl?: string;
     vaNumber?: string;
@@ -47,86 +82,137 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     transactionId: string;
   } | null>(null);
 
+  const isSimulatedOrder = persistenceMode === 'simulated_offline';
+  const isSavedWithFallbackPayment = persistenceMode === 'saved_payment_fallback';
+
+  // Sync PIC fields cleanly on login, account switch, or logout (prevents stale PII)
+  useEffect(() => {
+    setRecipientName(activeUser?.name || '');
+    setRecipientPhone(activeUser?.nomorTelepon || '');
+  }, [activeUser?.id, activeUser?.name, activeUser?.nomorTelepon]);
+
+  // Reset finished drawer back to cart when closed or reopened
+  useEffect(() => {
+    if (!isOpen && step === 'success') {
+      setStep(resolveCartStepOnClose(step));
+      setErrorMsg(null);
+      setFieldErrors({});
+      setActivePaymentData(null);
+    }
+  }, [isOpen, step]);
+
+  const handleCloseDrawer = () => {
+    if (step === 'success') {
+      setStep(resolveCartStepOnClose(step));
+      setErrorMsg(null);
+      setFieldErrors({});
+      setActivePaymentData(null);
+    }
+    onClose();
+  };
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') handleCloseDrawer();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, step, onClose]);
 
   if (!isOpen) return null;
 
   const totalQuantity = items.reduce((acc, i) => acc + i.quantity, 0);
   const subtotalPrice = items.reduce((sum, item) => sum + item.dish.price * item.quantity, 0);
-  const deliveryFee = 25000;
-  const escrowFee = 5000;
-  const grandTotal = subtotalPrice + deliveryFee + escrowFee;
+  const totals = computeCheckoutTotals(subtotalPrice);
+  const currentStepIndex = STEP_LABELS.findIndex((s) => s.id === step);
 
   const handleProceedToCheckout = () => {
     setErrorMsg(null);
+    setFieldErrors({});
     setStep('checkout');
   };
 
   const handleCreateOrderAndPay = async () => {
-    setLoading(true);
     setErrorMsg(null);
+    const validation = validateCheckoutForm({
+      recipientName,
+      recipientPhone,
+      deliveryAddress,
+    });
 
-    const generatedOrderId = `ORD-${Date.now().toString().slice(-6)}`;
-    const generatedTrxId = `TRX-${Date.now().toString().slice(-8)}`;
-
-    try {
-      // Attempt backend order creation
-      const orderPayload = {
-        vendorId: 'cmvp_vendor_default',
-        items: items.map((i) => ({
-          cateringPlanId: i.dish.id,
-          jumlah: i.quantity,
-        })),
-        alamatKirim: `${deliveryAddress} (PIC: ${recipientName} - ${recipientPhone}). Jam: ${deliveryTime}. Catatan: ${orderNotes}`,
-        catatan: orderNotes,
-      };
-
-      const res = await api.createOrder(orderPayload).catch(() => null);
-      const finalOrderId = res?.data?.id || generatedOrderId;
-      setActiveOrderId(finalOrderId);
-
-      // Attempt payment session
-      const payRes = await api.createPaymentSession(finalOrderId, paymentMethod).catch(() => null);
-
-      setActivePaymentData({
-        qrImageUrl:
-          payRes?.data?.detailPembayaran?.qrImageUrl ||
-          `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=SAJI-ESCROW-${finalOrderId}-${grandTotal}`,
-        vaNumber: payRes?.data?.detailPembayaran?.vaNumber || `8808-${Math.floor(10000000 + Math.random() * 90000000)}`,
-        totalAmount: grandTotal,
-        transactionId: payRes?.data?.transactionId || generatedTrxId,
-      });
-
-      setStep('payment');
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Gagal memproses pesanan';
-      setErrorMsg(msg);
-      // Fallback to payment step so user isn't stuck
-      setActiveOrderId(generatedOrderId);
-      setActivePaymentData({
-        qrImageUrl: `https://api.qrserver.com/v1/create-qr-code/?size=280x280&data=SAJI-ESCROW-${generatedOrderId}-${grandTotal}`,
-        vaNumber: `8808-${Math.floor(10000000 + Math.random() * 90000000)}`,
-        totalAmount: grandTotal,
-        transactionId: generatedTrxId,
-      });
-      setStep('payment');
-    } finally {
-      setLoading(false);
+    if (!validation.valid) {
+      setFieldErrors(validation.errors);
+      setErrorMsg('Lengkapi rincian penerima dan alamat pengiriman terlebih dahulu.');
+      return;
     }
+
+    setFieldErrors({});
+    setLoading(true);
+
+    const generatedOrderId = `SIM-ORD-${Date.now().toString().slice(-6)}`;
+    const generatedTrxId = `SIM-TRX-${Date.now().toString().slice(-8)}`;
+    let orderCreatedOnServer = false;
+    let paymentSessionLoaded = false;
+    let finalOrderId = generatedOrderId;
+    let finalTrxId = generatedTrxId;
+    let qrImageUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=SAJI-SIM-${generatedOrderId}-${totals.grandTotal}`;
+    let vaNumber = `8808-${Math.floor(10000000 + Math.random() * 90000000)}`;
+
+    if (activeUser) {
+      try {
+        const orderPayload = {
+          vendorId: 'cmvp_vendor_default',
+          items: items.map((i) => ({
+            cateringPlanId: i.dish.id,
+            jumlah: i.quantity,
+          })),
+          alamatKirim: `${deliveryAddress.trim()} (PIC: ${recipientName.trim()} - ${recipientPhone.trim()}). Jam: ${deliveryTime}.${orderNotes.trim() ? ` Catatan: ${orderNotes.trim()}` : ''}`,
+          catatan: orderNotes.trim() || undefined,
+        };
+
+        const res = await api.createOrder(orderPayload);
+        if (res?.data?.id) {
+          orderCreatedOnServer = true;
+          finalOrderId = res.data.id;
+          const payRes = await api.createPaymentSession(finalOrderId, paymentMethod).catch(() => null);
+          if (payRes?.data) {
+            paymentSessionLoaded = true;
+            finalTrxId = payRes.data.transactionId || finalTrxId;
+            qrImageUrl = payRes.data.detailPembayaran?.qrImageUrl || qrImageUrl;
+            vaNumber =
+              payRes.data.detailPembayaran?.vaNumber ||
+              payRes.data.detailPembayaran?.nomorVA ||
+              vaNumber;
+          }
+        }
+      } catch {
+        orderCreatedOnServer = false;
+      }
+    }
+
+    setPersistenceMode(
+      resolveOrderPersistenceMode({
+        isAuthenticated: Boolean(activeUser),
+        orderCreatedOnServer,
+        paymentSessionLoaded,
+      })
+    );
+    setActiveOrderId(finalOrderId);
+    setActivePaymentData({
+      qrImageUrl,
+      vaNumber,
+      totalAmount: totals.grandTotal,
+      transactionId: finalTrxId,
+    });
+    setStep('payment');
+    setLoading(false);
   };
 
   const handleConfirmPaid = async () => {
     setLoading(true);
     try {
-      // Call backend payOrder if available
-      if (activeOrderId) {
+      if (persistenceMode !== 'simulated_offline' && activeOrderId) {
         await api.payOrder(activeOrderId, paymentMethod).catch(() => null);
       }
     } finally {
@@ -136,83 +222,139 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     }
   };
 
+  const handleCopyVa = () => {
+    if (!activePaymentData?.vaNumber) return;
+    navigator.clipboard?.writeText(activePaymentData.vaNumber);
+    setCopiedVa(true);
+    setTimeout(() => setCopiedVa(false), 2000);
+  };
+
   const handleGoToTracking = () => {
     onClose();
     setStep('cart');
-    navigate(`/tracking?orderId=${activeOrderId}`);
+    navigate(`/tracking?orderId=${encodeURIComponent(activeOrderId)}`);
+  };
+
+  const handleLoginToSave = () => {
+    onClose();
+    onOpenAuth?.('login');
   };
 
   return (
-    <div className="fixed inset-0 z-50 overflow-hidden bg-black/60 backdrop-blur-xs flex justify-end animate-in fade-in duration-200">
-      <div className="w-full max-w-lg bg-white h-full shadow-2xl flex flex-col justify-between p-6 sm:p-7 overflow-y-auto animate-in slide-in-from-right duration-300">
-        
-        {/* TOP HEADER */}
-        <div>
-          <div className="flex items-center justify-between pb-4 border-b border-[#eaeef5]">
-            <div className="flex items-center gap-2.5">
-              <span className="w-9 h-9 rounded-full bg-[#82c46c]/20 text-[#2e6b1f] flex items-center justify-center">
-                <span className="material-symbols-outlined text-[20px]">
-                  {step === 'cart' ? 'shopping_bag' : step === 'checkout' ? 'local_shipping' : step === 'payment' ? 'qr_code_scanner' : 'check_circle'}
-                </span>
-              </span>
+    <div
+      className="saji-editorial-overlay fixed inset-0 z-50 bg-[#152D18]/70 flex justify-end"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cart-drawer-title"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleCloseDrawer();
+      }}
+    >
+      <div className="w-full max-w-lg bg-[#FBF8F1] text-[#152D18] h-full shadow-2xl flex flex-col justify-between overflow-hidden border-l border-[#152D18]/15">
+        {/* TOP HEADER (Deep Forest Strip) */}
+        <div className="bg-[#152D18] text-[#F5F0E3] px-6 py-5 shrink-0">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-full bg-[#C8E29D] text-[#152D18] flex items-center justify-center shrink-0">
+                {step === 'cart' && <ShoppingBag className="w-5 h-5" aria-hidden="true" />}
+                {step === 'checkout' && <Truck className="w-5 h-5" aria-hidden="true" />}
+                {step === 'payment' && <QrCode className="w-5 h-5" aria-hidden="true" />}
+                {step === 'success' && <CheckCircle2 className="w-5 h-5" aria-hidden="true" />}
+              </div>
               <div>
-                <h3 className="font-bold text-base text-[#171c21]">
+                <h2 id="cart-drawer-title" className="ed-font-display font-bold text-lg leading-tight">
                   {step === 'cart'
-                    ? 'Keranjang Katering'
+                    ? 'Keranjang Pesanan'
                     : step === 'checkout'
-                    ? 'Pengiriman & Catatan Acara'
+                    ? 'Pengiriman & Rincian Acara'
                     : step === 'payment'
-                    ? 'Pembayaran SajiEscrow™'
+                    ? 'Pembayaran Pesanan'
+                    : isSimulatedOrder
+                    ? 'Simulasi Pesanan Selesai'
                     : 'Pesanan Dikonfirmasi'}
-                </h3>
-                <span className="text-[11px] text-[#5b5f63]">
+                </h2>
+                <p className="text-[13px] text-[#C2D0BD] ed-tabular mt-0.5">
                   {step === 'cart'
-                    ? `${totalQuantity} Porsi Terpilih`
+                    ? `${totalQuantity} porsi terpilih`
                     : step === 'checkout'
-                    ? 'Lengkapi rincian lokasi dropoff'
+                    ? 'Isi alamat dan penanggung jawab lokasi'
                     : step === 'payment'
-                    ? `ID Pesanan: ${activeOrderId}`
-                    : 'Dapur mitra segera memproses hidangan'}
-                </span>
+                    ? `Ref: ${activeOrderId}`
+                    : isSimulatedOrder
+                    ? 'Mode pratinjau lokal'
+                    : 'Pesanan tercatat dan siap diproses mitra'}
+                </p>
               </div>
             </div>
 
             <button
               type="button"
-              onClick={onClose}
-              className="w-8 h-8 rounded-full bg-[#f0f4fb] flex items-center justify-center text-[#5b5f63] hover:text-black transition-colors"
+              onClick={handleCloseDrawer}
+              aria-label="Tutup keranjang"
+              className="w-11 h-11 rounded-full bg-[#1E3C22] text-[#F5F0E3] flex items-center justify-center hover:bg-[#2D5E2F] transition-colors"
             >
-              ✕
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
           </div>
 
+          {/* Step Strip */}
+          <ol className="mt-4 grid grid-cols-4 gap-1.5" aria-label="Tahapan checkout">
+            {STEP_LABELS.map((s, idx) => {
+              const active = idx <= currentStepIndex;
+              return (
+                <li
+                  key={s.id}
+                  className={`text-center py-1 rounded-full text-[12px] font-semibold ${
+                    active ? 'bg-[#C8E29D] text-[#152D18]' : 'bg-[#1E3C22] text-[#C2D0BD]'
+                  }`}
+                >
+                  {s.label}
+                </li>
+              );
+            })}
+          </ol>
+        </div>
+
+        {/* SCROLLABLE BODY */}
+        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-4">
           {errorMsg && (
-            <div className="mt-3 p-3 bg-red-50 text-red-700 text-xs rounded-xl border border-red-200">
-              {errorMsg}
+            <div
+              role="alert"
+              className="p-3.5 rounded-[14px] bg-[#C8331B]/10 border border-[#C8331B]/30 text-[#991B1B] text-[13px] font-medium flex items-start gap-2.5"
+            >
+              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+              <span>{errorMsg}</span>
             </div>
           )}
 
-          {/* STEP 1: CART ITEMS LIST */}
+          {/* STEP 1: CART */}
           {step === 'cart' && (
             <>
               {items.length === 0 ? (
-                <div className="text-center py-20">
-                  <div className="w-16 h-16 rounded-full bg-[#f0f4fb] text-[#5b5f63] flex items-center justify-center mx-auto mb-3">
-                    <span className="material-symbols-outlined text-[32px]">shopping_cart</span>
+                <div className="text-center py-16 space-y-3">
+                  <div className="w-14 h-14 rounded-full bg-[#F5F0E3] text-[#465445] flex items-center justify-center mx-auto border border-[#152D18]/12">
+                    <ShoppingBag className="w-6 h-6" aria-hidden="true" />
                   </div>
-                  <p className="text-sm font-semibold text-[#171c21]">Keranjang Masih Kosong</p>
-                  <p className="text-xs text-[#5b5f63] mt-1 max-w-xs mx-auto">
-                    Pilih menu bento atau paket katering favorit Anda dari halaman katalog.
+                  <p className="ed-font-display font-bold text-lg text-[#152D18]">
+                    Keranjang masih kosong
+                  </p>
+                  <p className="text-[13px] text-[#465445] max-w-xs mx-auto leading-relaxed">
+                    Tambahkan menu dari katalog atau landing page untuk mulai menyusun pesanan acara Anda.
                   </p>
                 </div>
               ) : (
-                <div className="divide-y divide-[#eaeef5] mt-4 space-y-3">
+                <div className="space-y-3">
                   {items.map((item) => (
-                    <div key={item.dish.id} className="pt-3 flex items-center gap-3">
-                      <div className="w-14 h-14 rounded-2xl overflow-hidden bg-[#f0f4fb] shrink-0 border border-[#dee3ea]">
+                    <div
+                      key={item.dish.id}
+                      className="p-3.5 rounded-[18px] bg-[#F5F0E3] border border-[#152D18]/12 flex items-center gap-3"
+                    >
+                      <div className="w-14 h-14 rounded-[14px] overflow-hidden bg-[#FBF8F1] shrink-0 border border-[#152D18]/10">
                         <img
                           src={item.dish.image}
                           alt={item.dish.name}
+                          width={56}
+                          height={56}
                           className="w-full h-full object-cover"
                           onError={(e) => {
                             (e.currentTarget as HTMLImageElement).src = '/images/katalog-nasikotak.jpg';
@@ -221,42 +363,42 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
 
                       <div className="flex-1 min-w-0">
-                        <h5 className="text-xs font-bold text-[#171c21] truncate">
-                          {item.dish.name}
-                        </h5>
-                        <span className="text-xs text-[#2e6b1f] font-bold block">
-                          Rp {item.dish.price.toLocaleString('id-ID')}
-                        </span>
-                        <span className="text-[10px] text-[#5b5f63]">
-                          Subtotal: Rp {(item.dish.price * item.quantity).toLocaleString('id-ID')}
-                        </span>
+                        <h3 className="text-sm font-bold text-[#152D18] truncate">{item.dish.name}</h3>
+                        <p className="text-[13px] font-semibold text-[#1F3B22] ed-tabular">
+                          {formatRupiah(item.dish.price)} / porsi
+                        </p>
+                        <p className="text-[12px] text-[#465445] ed-tabular">
+                          Subtotal: {formatRupiah(item.dish.price * item.quantity)}
+                        </p>
                       </div>
 
-                      <div className="flex items-center gap-1 bg-[#f0f4fb] px-2 py-1 rounded-full shrink-0 border border-[#dee3ea]">
+                      <div className="flex items-center gap-1 bg-[#FBF8F1] p-1 rounded-full border border-[#152D18]/14 shrink-0">
                         <button
                           type="button"
                           onClick={() => onUpdateQty(item.dish.id, -1)}
-                          className="w-6 h-6 rounded-full hover:bg-white flex items-center justify-center text-xs font-bold"
+                          aria-label={`Kurangi jumlah ${item.dish.name}`}
+                          className="w-8 h-8 rounded-full hover:bg-[#F5F0E3] flex items-center justify-center text-[#152D18] ed-focus-dark"
                         >
-                          -
+                          <Minus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
-                        <span className="text-xs font-bold px-1.5">{item.quantity}</span>
+                        <span className="text-[13px] font-bold px-1.5 ed-tabular">{item.quantity}</span>
                         <button
                           type="button"
                           onClick={() => onUpdateQty(item.dish.id, 1)}
-                          className="w-6 h-6 rounded-full hover:bg-white flex items-center justify-center text-xs font-bold"
+                          aria-label={`Tambah jumlah ${item.dish.name}`}
+                          className="w-8 h-8 rounded-full hover:bg-[#F5F0E3] flex items-center justify-center text-[#152D18] ed-focus-dark"
                         >
-                          +
+                          <Plus className="w-3.5 h-3.5" aria-hidden="true" />
                         </button>
                       </div>
 
                       <button
                         type="button"
                         onClick={() => onRemoveItem(item.dish.id)}
-                        className="text-[#5b5f63] hover:text-red-500 text-xs px-1 cursor-pointer"
-                        title="Hapus"
+                        aria-label={`Hapus ${item.dish.name} dari keranjang`}
+                        className="w-9 h-9 rounded-full flex items-center justify-center text-[#465445] hover:text-[#C8331B] hover:bg-[#FBF8F1] transition-colors shrink-0 ed-focus-dark"
                       >
-                        🗑
+                        <Trash2 className="w-4 h-4" aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -267,126 +409,214 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {/* STEP 2: CHECKOUT FORM */}
           {step === 'checkout' && (
-            <div className="mt-4 space-y-4">
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#171c21] block">Nama Pemesan / PIC Acara</label>
+            <div className="space-y-4">
+              {!activeUser && (
+                <div className="p-3.5 rounded-[16px] bg-[#C9B48B]/35 border border-[#152D18]/15 text-[13px] text-[#152D18] flex items-center justify-between gap-3">
+                  <span>Anda belum masuk. Pesanan akan berjalan dalam mode simulasi lokal.</span>
+                  {onOpenAuth && (
+                    <button
+                      type="button"
+                      onClick={handleLoginToSave}
+                      className="px-3 py-1.5 rounded-full bg-[#152D18] text-[#FAF6EC] text-xs font-bold shrink-0"
+                    >
+                      Masuk
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="space-y-1.5">
+                <label htmlFor="cart-pic-name" className="text-[13px] font-bold text-[#152D18] block">
+                  Nama Pemesan / PIC Acara
+                </label>
                 <input
+                  id="cart-pic-name"
                   type="text"
                   value={recipientName}
-                  onChange={(e) => setRecipientName(e.target.value)}
-                  className="w-full bg-[#f0f4fb] px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
-                  placeholder="Nama PIC kantor"
+                  onChange={(e) => {
+                    setRecipientName(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, recipientName: undefined }));
+                  }}
+                  placeholder="Nama lengkap penanggung jawab acara"
+                  className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
+                {fieldErrors.recipientName && (
+                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.recipientName}</p>
+                )}
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#171c21] block">Nomor WhatsApp PIC</label>
+              <div className="space-y-1.5">
+                <label htmlFor="cart-pic-phone" className="text-[13px] font-bold text-[#152D18] block">
+                  Nomor WhatsApp PIC
+                </label>
                 <input
-                  type="text"
+                  id="cart-pic-phone"
+                  type="tel"
                   value={recipientPhone}
-                  onChange={(e) => setRecipientPhone(e.target.value)}
-                  className="w-full bg-[#f0f4fb] px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
-                  placeholder="0812xxxx"
+                  onChange={(e) => {
+                    setRecipientPhone(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, recipientPhone: undefined }));
+                  }}
+                  placeholder="Contoh: 0812xxxxxxxx"
+                  className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
+                {fieldErrors.recipientPhone && (
+                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.recipientPhone}</p>
+                )}
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#171c21] block">Alamat Pengiriman Lengkap</label>
+              <div className="space-y-1.5">
+                <label htmlFor="cart-address" className="text-[13px] font-bold text-[#152D18] block">
+                  Alamat Pengiriman Lengkap
+                </label>
                 <textarea
+                  id="cart-address"
                   rows={2}
                   value={deliveryAddress}
-                  onChange={(e) => setDeliveryAddress(e.target.value)}
-                  className="w-full bg-[#f0f4fb] px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
-                  placeholder="Gedung, lantai, nomor ruangan..."
+                  onChange={(e) => {
+                    setDeliveryAddress(e.target.value);
+                    setFieldErrors((prev) => ({ ...prev, deliveryAddress: undefined }));
+                  }}
+                  placeholder="Nama gedung, lantai, nomor ruangan, dan patokan lokasi"
+                  className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
+                {fieldErrors.deliveryAddress && (
+                  <p className="text-[12px] text-[#C8331B] font-medium">{fieldErrors.deliveryAddress}</p>
+                )}
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#171c21] block">Target Jam Tiba</label>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <label htmlFor="cart-time" className="text-[13px] font-bold text-[#152D18] block">
+                    Target Jam Tiba
+                  </label>
                   <input
+                    id="cart-time"
                     type="time"
                     value={deliveryTime}
                     onChange={(e) => setDeliveryTime(e.target.value)}
-                    className="w-full bg-[#f0f4fb] px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                    className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] border border-[#152D18]/16 ed-focus-dark"
                   />
                 </div>
-                <div className="space-y-1">
-                  <label className="text-xs font-bold text-[#171c21] block">Metode Pembayaran</label>
+                <div className="space-y-1.5">
+                  <label htmlFor="cart-payment-method" className="text-[13px] font-bold text-[#152D18] block">
+                    Metode Pembayaran
+                  </label>
                   <select
+                    id="cart-payment-method"
                     value={paymentMethod}
                     onChange={(e) => setPaymentMethod(e.target.value as PaymentMethod)}
-                    className="w-full bg-[#f0f4fb] px-3 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
+                    className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] border border-[#152D18]/16 ed-focus-dark"
                   >
-                    <option value="qris">QRIS (GoPay, OVO, BCA)</option>
+                    <option value="qris">QRIS</option>
                     <option value="virtual_account">Virtual Account</option>
-                    <option value="transfer_bank">Transfer Bank Manual</option>
+                    <option value="transfer_bank">Transfer Bank</option>
                     <option value="e_wallet">E-Wallet</option>
                   </select>
                 </div>
               </div>
 
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-[#171c21] block">Catatan Khusus Dapur</label>
+              <div className="space-y-1.5">
+                <label htmlFor="cart-notes" className="text-[13px] font-bold text-[#152D18] block">
+                  Catatan Khusus Dapur (Opsional)
+                </label>
                 <input
+                  id="cart-notes"
                   type="text"
                   value={orderNotes}
                   onChange={(e) => setOrderNotes(e.target.value)}
-                  className="w-full bg-[#f0f4fb] px-3.5 py-2.5 rounded-xl text-xs font-semibold text-[#171c21] border border-[#dee3ea] outline-none"
-                  placeholder="Contoh: Pisahkan sambal, sertakan alat makan"
+                  placeholder="Contoh: Pisahkan sambal, sertakan sendok"
+                  className="w-full bg-[#F5F0E3] px-3.5 py-2.5 rounded-[14px] text-sm text-[#152D18] placeholder:text-[#465445] border border-[#152D18]/16 ed-focus-dark"
                 />
               </div>
             </div>
           )}
 
-          {/* STEP 3: PAYMENT GATEWAY QRIS / VA */}
+          {/* STEP 3: PAYMENT */}
           {step === 'payment' && activePaymentData && (
-            <div className="mt-4 flex flex-col items-center text-center">
-              <div className="bg-[#f0f4fb] p-3 rounded-2xl w-full text-xs text-[#41493c] mb-4 flex items-center justify-between border border-[#dee3ea]">
-                <span>No. Transaksi Escrow:</span>
-                <span className="font-mono font-bold text-[#171c21]">{activePaymentData.transactionId}</span>
-              </div>
-
-              {paymentMethod === 'qris' ? (
-                <div className="bg-white p-4 rounded-3xl border-2 border-[#82c46c] shadow-lg flex flex-col items-center">
-                  <div className="flex items-center gap-2 mb-2">
-                    <span className="text-xs font-bold tracking-widest text-[#171c21]">QRIS NATIONAL</span>
-                    <span className="text-[10px] bg-[#82c46c]/20 text-[#125104] px-2 py-0.5 rounded-full font-bold">
-                      INSTANT
-                    </span>
-                  </div>
-                  <img
-                    src={activePaymentData.qrImageUrl}
-                    alt="QRIS Payment"
-                    className="w-56 h-56 rounded-2xl object-contain bg-white"
-                  />
-                  <p className="text-[11px] text-[#5b5f63] mt-2 max-w-xs">
-                    Pindai dengan aplikasi m-Banking (BCA, Mandiri, BRI, BNI) atau E-Wallet (GoPay, OVO, Dana).
-                  </p>
-                </div>
-              ) : (
-                <div className="bg-[#f0f4fb] p-6 rounded-3xl border border-[#dee3ea] w-full text-left space-y-3">
-                  <span className="text-xs font-bold text-[#5b5f63] uppercase block">Nomor Virtual Account</span>
-                  <div className="flex items-center justify-between bg-white p-3.5 rounded-2xl border border-[#dee3ea]">
-                    <span className="font-mono text-base font-extrabold text-[#171c21]">{activePaymentData.vaNumber}</span>
-                    <button
-                      type="button"
-                      onClick={() => navigator.clipboard?.writeText(activePaymentData.vaNumber || '')}
-                      className="text-xs text-[#2e6b1f] font-bold hover:underline"
-                    >
-                      Salin
-                    </button>
-                  </div>
-                  <p className="text-[11px] text-[#5b5f63]">
-                    Transfer tepat hingga 3 digit terakhir. Dana langsung dikunci di Rekber Escrow FindFood.
+            <div className="space-y-4">
+              {isSavedWithFallbackPayment && (
+                <div className="p-3.5 rounded-[16px] bg-[#C8E29D]/55 border border-[#152D18]/20 text-[13px] text-[#152D18] space-y-1">
+                  <p className="font-bold">Pesanan Tersimpan (ID: {activeOrderId})</p>
+                  <p className="text-[#1F3B22]">
+                    Sesi gateway pembayaran tidak tersedia saat ini. Jangan buat pesanan ganda; Anda tetap dapat melanjutkan konfirmasi di bawah.
                   </p>
                 </div>
               )}
 
-              <div className="w-full mt-4 bg-[#82c46c]/15 p-3 rounded-2xl text-xs text-[#125104] font-semibold border border-[#82c46c]/30 flex items-center justify-between">
-                <span>Total Ditagihkan:</span>
-                <span className="font-extrabold text-base">
-                  Rp {activePaymentData.totalAmount.toLocaleString('id-ID')}
+              {isSimulatedOrder && (
+                <div className="p-3.5 rounded-[16px] bg-[#C9B48B]/40 border border-[#152D18]/20 text-[13px] text-[#152D18] space-y-2">
+                  <p className="font-bold">Simulasi Offline (Belum Tersimpan ke Server)</p>
+                  <p className="text-[#243925]">
+                    Pembayaran ini adalah pratinjau alur lokal karena akun belum login atau server backend sedang tidak aktif.
+                  </p>
+                  {!activeUser && onOpenAuth && (
+                    <button
+                      type="button"
+                      onClick={handleLoginToSave}
+                      className="px-4 py-2 rounded-full bg-[#152D18] text-[#FAF6EC] text-xs font-bold"
+                    >
+                      Masuk untuk Simpan
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="p-3.5 rounded-[16px] bg-[#F5F0E3] border border-[#152D18]/14 flex items-center justify-between text-[13px]">
+                <span className="text-[#465445]">Kode Transaksi</span>
+                <span className="font-bold text-[#152D18] ed-tabular">{activePaymentData.transactionId}</span>
+              </div>
+
+              {paymentMethod === 'qris' ? (
+                <div className="bg-[#F5F0E3] p-5 rounded-[20px] border border-[#152D18]/15 flex flex-col items-center text-center space-y-3">
+                  <span className="text-xs font-bold tracking-wide text-[#152D18]">
+                    Kode QR Pembayaran ({isSimulatedOrder ? 'Pratinjau' : 'Aktif'})
+                  </span>
+                  <img
+                    src={activePaymentData.qrImageUrl}
+                    alt="Kode QR pembayaran pesanan"
+                    width={208}
+                    height={208}
+                    className="w-52 h-52 rounded-[16px] object-contain bg-white p-2 border border-[#152D18]/12"
+                  />
+                  <p className="text-[13px] text-[#465445] max-w-xs">
+                    Pindai dengan aplikasi perbankan atau e-wallet untuk menyelesaikan tagihan.
+                  </p>
+                </div>
+              ) : (
+                <div className="bg-[#F5F0E3] p-5 rounded-[20px] border border-[#152D18]/15 space-y-3">
+                  <span className="text-[13px] font-bold text-[#465445] block">
+                    Nomor Virtual Account / Referensi Transfer
+                  </span>
+                  <div className="flex items-center justify-between gap-2 bg-[#FBF8F1] p-3.5 rounded-[14px] border border-[#152D18]/15">
+                    <span className="text-base font-bold text-[#152D18] ed-tabular">
+                      {activePaymentData.vaNumber}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleCopyVa}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-[#152D18] text-[#FAF6EC] text-xs font-bold"
+                    >
+                      {copiedVa ? (
+                        <>
+                          <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Tersalin</span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>Salin</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              <div className="p-4 rounded-[18px] bg-[#152D18] text-[#F5F0E3] flex items-center justify-between">
+                <span className="text-[13px] text-[#C2D0BD]">Total Tagihan</span>
+                <span className="ed-font-display font-bold text-xl text-[#C8E29D] ed-tabular">
+                  {formatRupiah(activePaymentData.totalAmount)}
                 </span>
               </div>
             </div>
@@ -394,61 +624,81 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
 
           {/* STEP 4: SUCCESS */}
           {step === 'success' && (
-            <div className="text-center py-16 space-y-3">
-              <div className="w-16 h-16 rounded-full bg-[#82c46c]/20 text-[#2e6b1f] flex items-center justify-center mx-auto mb-2">
-                <span className="material-symbols-outlined text-[36px]">verified</span>
+            <div className="text-center py-10 space-y-4">
+              <div className="w-16 h-16 rounded-full bg-[#C8E29D] text-[#152D18] flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-8 h-8" aria-hidden="true" />
               </div>
-              <h4 className="text-xl font-bold text-[#171c21]">Pembayaran Terverifikasi!</h4>
-              <p className="text-xs text-[#5b5f63] max-w-xs mx-auto leading-relaxed">
-                Dana Anda aman tersimpan di <strong>SajiEscrow™</strong>. Dapur mitra telah menerima instruksi masak dan armada pengiriman siap dijadwalkan.
-              </p>
-              <div className="p-3 bg-[#f0f4fb] rounded-2xl max-w-xs mx-auto border border-[#dee3ea] text-xs">
-                <span className="text-[#5b5f63]">ID Pesanan:</span>{' '}
-                <strong className="font-mono text-[#171c21]">{activeOrderId}</strong>
+              <h3 className="ed-font-display font-bold text-2xl text-[#152D18]">
+                {isSimulatedOrder ? 'Simulasi Pembayaran Selesai' : 'Pembayaran Terkonfirmasi'}
+              </h3>
+              {isSimulatedOrder ? (
+                <div className="p-4 rounded-[18px] bg-[#C9B48B]/35 border border-[#152D18]/15 text-[13px] text-[#152D18] max-w-sm mx-auto space-y-2">
+                  <p className="font-bold">Simulasi Offline (Belum Tersimpan ke Server)</p>
+                  <p className="text-[#243925]">
+                    Alur checkout berjalan normal di browser. Masuk akun saat backend aktif untuk menyimpan pesanan nyata.
+                  </p>
+                  {!activeUser && onOpenAuth && (
+                    <button
+                      type="button"
+                      onClick={handleLoginToSave}
+                      className="px-4 py-2 rounded-full bg-[#152D18] text-[#FAF6EC] text-xs font-bold"
+                    >
+                      Masuk untuk Simpan
+                    </button>
+                  )}
+                </div>
+              ) : (
+                <p className="text-sm text-[#465445] max-w-xs mx-auto leading-relaxed">
+                  Pesanan Anda sudah tercatat dan mitra dapur menerima detail menu serta jam pengantaran.
+                </p>
+              )}
+              <div className="p-3 rounded-[14px] bg-[#F5F0E3] max-w-xs mx-auto border border-[#152D18]/14 text-[13px] ed-tabular">
+                <span className="text-[#465445]">Referensi Pesanan: </span>
+                <strong className="text-[#152D18]">{activeOrderId}</strong>
               </div>
             </div>
           )}
         </div>
 
-        {/* BOTTOM ACTION BUTTONS */}
-        <div className="pt-4 border-t border-[#eaeef5]">
+        {/* BOTTOM ACTION BAR */}
+        <div className="px-6 py-4 bg-[#F5F0E3] border-t border-[#152D18]/14 shrink-0">
           {step === 'cart' && items.length > 0 && (
-            <div>
-              <div className="flex items-center justify-between mb-3 text-xs text-[#5b5f63]">
-                <span>Total ({totalQuantity} porsi):</span>
-                <span className="text-lg font-extrabold text-[#171c21]">
-                  Rp {subtotalPrice.toLocaleString('id-ID')}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between text-[13px] text-[#465445]">
+                <span>Subtotal ({totalQuantity} porsi)</span>
+                <span className="ed-font-display font-bold text-xl text-[#152D18] ed-tabular">
+                  {formatRupiah(totals.subtotal)}
                 </span>
               </div>
               <button
                 type="button"
                 onClick={handleProceedToCheckout}
-                className="w-full py-3.5 rounded-full bg-[#82c46c] text-[#125104] font-bold text-xs sm:text-sm shadow-md hover:bg-[#94d87d] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] rounded-full bg-[#C83814] hover:bg-[#AD2F0F] text-[#FAF6EC] font-bold text-sm transition-colors flex items-center justify-center gap-2"
               >
                 <span>Lanjut ke Pengiriman</span>
-                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
           )}
 
           {step === 'checkout' && (
             <div className="space-y-3">
-              <div className="bg-[#f0f4fb] p-3 rounded-2xl text-xs space-y-1.5 border border-[#dee3ea]/80">
-                <div className="flex justify-between text-[#5b5f63]">
+              <div className="bg-[#FBF8F1] p-3.5 rounded-[16px] text-[13px] space-y-1.5 border border-[#152D18]/12 ed-tabular">
+                <div className="flex justify-between text-[#465445]">
                   <span>Subtotal Menu</span>
-                  <span className="font-bold text-[#171c21]">Rp {subtotalPrice.toLocaleString('id-ID')}</span>
+                  <span className="font-semibold text-[#152D18]">{formatRupiah(totals.subtotal)}</span>
                 </div>
-                <div className="flex justify-between text-[#5b5f63]">
-                  <span>Armada Termal Box</span>
-                  <span className="font-bold text-[#171c21]">Rp {deliveryFee.toLocaleString('id-ID')}</span>
+                <div className="flex justify-between text-[#465445]">
+                  <span>Pengantaran</span>
+                  <span className="font-semibold text-[#152D18]">{formatRupiah(totals.deliveryFee)}</span>
                 </div>
-                <div className="flex justify-between text-[#5b5f63]">
-                  <span>Proteksi Escrow Saji</span>
-                  <span className="font-bold text-[#2e6b1f]">Rp {escrowFee.toLocaleString('id-ID')}</span>
+                <div className="flex justify-between text-[#465445]">
+                  <span>Biaya Proteksi Pesanan</span>
+                  <span className="font-semibold text-[#152D18]">{formatRupiah(totals.escrowFee)}</span>
                 </div>
-                <div className="flex justify-between pt-1.5 border-t border-[#dee3ea] font-bold text-sm text-[#171c21]">
+                <div className="flex justify-between pt-2 border-t border-[#152D18]/12 font-bold text-sm text-[#152D18]">
                   <span>Total Tagihan</span>
-                  <span className="text-[#2e6b1f]">Rp {grandTotal.toLocaleString('id-ID')}</span>
+                  <span>{formatRupiah(totals.grandTotal)}</span>
                 </div>
               </div>
 
@@ -456,7 +706,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <button
                   type="button"
                   onClick={() => setStep('cart')}
-                  className="px-4 py-3 rounded-full bg-[#f0f4fb] text-[#5b5f63] font-bold text-xs hover:bg-[#eaeef5]"
+                  className="px-4 min-h-[46px] rounded-full bg-[#FBF8F1] text-[#152D18] font-bold text-xs border border-[#152D18]/16 hover:bg-[#F5F0E3] transition-colors ed-focus-dark"
                 >
                   Kembali
                 </button>
@@ -464,16 +714,10 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   type="button"
                   onClick={handleCreateOrderAndPay}
                   disabled={loading}
-                  className="flex-1 py-3 rounded-full bg-[#82c46c] text-[#125104] font-bold text-xs sm:text-sm shadow hover:bg-[#94d87d] transition-all flex items-center justify-center gap-1.5 cursor-pointer"
+                  className="flex-1 min-h-[46px] rounded-full bg-[#C83814] hover:bg-[#AD2F0F] text-[#FAF6EC] font-bold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
                 >
-                  {loading ? (
-                    <span>Memproses...</span>
-                  ) : (
-                    <>
-                      <span>Bayar via Escrow</span>
-                      <span className="material-symbols-outlined text-[18px]">lock</span>
-                    </>
-                  )}
+                  <Lock className="w-4 h-4" aria-hidden="true" />
+                  <span>{loading ? 'Memproses...' : 'Lanjut ke Pembayaran'}</span>
                 </button>
               </div>
             </div>
@@ -485,18 +729,21 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 type="button"
                 onClick={handleConfirmPaid}
                 disabled={loading}
-                className="w-full py-3.5 rounded-full bg-[#82c46c] text-[#125104] font-bold text-xs sm:text-sm shadow-md hover:bg-[#94d87d] transition-all flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full min-h-[46px] rounded-full bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC] font-bold text-sm transition-colors flex items-center justify-center gap-2 disabled:opacity-50"
               >
-                <span className="material-symbols-outlined text-[18px]">check_circle</span>
-                <span>Saya Sudah Membayar (Verifikasi Otomatis)</span>
+                <CheckCircle2 className="w-4 h-4 text-[#C8E29D]" aria-hidden="true" />
+                <span>
+                  {isSimulatedOrder
+                    ? 'Selesaikan Simulasi Pembayaran'
+                    : 'Saya Sudah Membayar'}
+                </span>
               </button>
-
               <button
                 type="button"
                 onClick={() => setStep('checkout')}
-                className="w-full py-2.5 text-xs text-[#5b5f63] hover:text-[#171c21] font-semibold text-center block"
+                className="w-full py-2 text-[13px] text-[#465445] hover:text-[#152D18] font-semibold text-center ed-focus-dark"
               >
-                Ganti Metode Pembayaran
+                Ubah Rincian Pengiriman atau Metode
               </button>
             </div>
           )}
@@ -505,14 +752,13 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
             <button
               type="button"
               onClick={handleGoToTracking}
-              className="w-full py-3.5 rounded-full bg-[#171c21] text-white font-bold text-xs sm:text-sm hover:bg-black transition-all shadow-md flex items-center justify-center gap-2 cursor-pointer"
+              className="w-full min-h-[46px] rounded-full bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC] font-bold text-sm transition-colors flex items-center justify-center gap-2"
             >
-              <span className="material-symbols-outlined text-[18px] text-[#82c46c]">location_on</span>
-              <span>Lacak Pesanan Real-Time Sekarang &rarr;</span>
+              <MapPin className="w-4 h-4 text-[#C8E29D]" aria-hidden="true" />
+              <span>Buka Halaman Lacak Pesanan</span>
             </button>
           )}
         </div>
-
       </div>
     </div>
   );

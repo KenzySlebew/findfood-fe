@@ -1,12 +1,13 @@
 import React, { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { ShoppingBag, Menu, X, LogOut, LayoutDashboard, ShieldCheck } from 'lucide-react';
 import type { User } from '../../types';
 
-interface EditorialNavbarProps {
+export interface EditorialNavbarProps {
   user: User | null;
   cartCount: number;
-  textColor: string;
+  textColor?: string;
+  variant?: 'landing' | 'page';
   onOpenAuth: (tab?: 'login' | 'register') => void;
   onOpenCart: () => void;
   onLogout: () => void;
@@ -15,15 +16,16 @@ interface EditorialNavbarProps {
 export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
   user,
   cartCount,
-  textColor,
+  textColor = '#152D18',
+  variant = 'landing',
   onOpenAuth,
   onOpenCart,
   onLogout,
 }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const { pathname } = useLocation();
   const isLightText = textColor.toUpperCase() === '#FAF6EC';
 
-  // Close mobile menu on Escape (R-26 / R-32)
   useEffect(() => {
     if (!mobileOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -36,12 +38,21 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
   const navLinkClass =
     'px-2 py-2 text-[13px] font-semibold tracking-[-0.01em] transition-opacity duration-200 hover:opacity-75';
 
+  const getPageLinkClass = (targetPath: string) => {
+    const active = pathname === targetPath;
+    return `px-2 py-2 text-[13px] tracking-[-0.01em] border-b-2 transition-opacity duration-200 ${
+      active
+        ? 'font-bold border-current opacity-100'
+        : 'font-semibold border-transparent opacity-80 hover:opacity-100'
+    }`;
+  };
+
   return (
     <header
-      className="relative z-40 w-full h-[68px] sm:h-[74px] px-6 sm:px-8 lg:px-10 flex items-center justify-between shrink-0"
+      className="relative z-40 w-full h-[68px] sm:h-[74px] px-5 sm:px-8 lg:px-10 flex items-center justify-between shrink-0"
       style={{ color: textColor, transition: 'color 400ms cubic-bezier(0.22, 1, 0.36, 1)' }}
     >
-      {/* Brand Wordmark — solid dark badge on Vermilion Friday for AAA contrast (13.7:1, R-25) */}
+      {/* Brand Wordmark */}
       <Link
         to="/"
         className={`ed-font-display font-black text-[20px] sm:text-[22px] tracking-[-0.03em] leading-none transition-colors duration-300 ${
@@ -51,28 +62,70 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
         Saji.AI.
       </Link>
 
-      {/* Center Desktop Navigation — solid #152D18 pill on Vermilion Friday (13.7:1 AAA, no blur R-10) */}
+      {/* Center Desktop Navigation */}
       <nav
         aria-label="Navigasi utama"
         className={`hidden md:flex items-center gap-3 lg:gap-5 transition-colors duration-300 ${
           isLightText ? 'px-5 py-1 rounded-full bg-[#152D18] text-[#FAF6EC]' : ''
         }`}
       >
-        <a href="#menu" className={navLinkClass}>
-          Menu
-        </a>
-        <a href="#cara-kerja" className={navLinkClass}>
-          Cara Kerja
-        </a>
-        <Link to="/ai-planner" className={navLinkClass}>
-          AI Planner
-        </Link>
-        <Link to="/katalog" className={navLinkClass}>
-          Katalog
-        </Link>
-        <a href="#ulasan" className={navLinkClass}>
-          Ulasan
-        </a>
+        {variant === 'landing' ? (
+          <>
+            <a href="#menu" className={navLinkClass}>
+              Menu
+            </a>
+            <a href="#cara-kerja" className={navLinkClass}>
+              Cara Kerja
+            </a>
+            <Link to="/katalog" className={navLinkClass}>
+              Katalog
+            </Link>
+            <Link to="/ai-planner" className={navLinkClass}>
+              AI Planner
+            </Link>
+            <Link to="/pricing" className={navLinkClass}>
+              Paket &amp; Harga
+            </Link>
+          </>
+        ) : (
+          <>
+            <Link
+              to="/"
+              aria-current={pathname === '/' ? 'page' : undefined}
+              className={getPageLinkClass('/')}
+            >
+              Beranda
+            </Link>
+            <Link
+              to="/katalog"
+              aria-current={pathname === '/katalog' ? 'page' : undefined}
+              className={getPageLinkClass('/katalog')}
+            >
+              Katalog
+            </Link>
+            <Link
+              to="/ai-planner"
+              aria-current={pathname === '/ai-planner' ? 'page' : undefined}
+              className={getPageLinkClass('/ai-planner')}
+            >
+              AI Planner
+            </Link>
+            <Link
+              to="/pricing"
+              aria-current={pathname === '/pricing' ? 'page' : undefined}
+              className={getPageLinkClass('/pricing')}
+            >
+              Paket &amp; Harga
+            </Link>
+            <Link
+              to="/tracking"
+              aria-current={pathname === '/tracking' ? 'page' : undefined}
+              className={getPageLinkClass('/tracking')}
+            >
+              Lacak
+            </Link>
+          </>
+        )}
 
         {user ? (
           <div className="flex items-center gap-2 pl-2 border-l border-current/25">
@@ -108,7 +161,7 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
         )}
       </nav>
 
-      {/* Right Actions: 44px Floating Cart Button + Mobile Toggle (R-03) */}
+      {/* Right Actions: 44px Floating Cart Button + Mobile Toggle */}
       <div className="flex items-center gap-2">
         <button
           type="button"
@@ -146,28 +199,51 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
           aria-label="Menu navigasi seluler"
           className="md:hidden absolute top-[72px] left-4 right-4 z-50 rounded-[24px] bg-[#152D18] text-[#F5F0E3] p-5 ed-floating-shadow border border-[#F5F0E3]/15 flex flex-col gap-1"
         >
-          <a href="#menu" onClick={() => setMobileOpen(false)} className="text-sm font-medium py-3">
-            Menu Mingguan
-          </a>
-          <a href="#cara-kerja" onClick={() => setMobileOpen(false)} className="text-sm font-medium py-3">
-            Cara Kerja
-          </a>
-          <Link to="/ai-planner" onClick={() => setMobileOpen(false)} className="text-sm font-medium py-3">
-            AI Smart Planner
-          </Link>
-          <Link to="/katalog" onClick={() => setMobileOpen(false)} className="text-sm font-medium py-3">
-            Katalog Lengkap
-          </Link>
-          <a href="#ulasan" onClick={() => setMobileOpen(false)} className="text-sm font-medium py-3">
-            Ulasan Pelanggan
-          </a>
+          {variant === 'landing' ? (
+            <>
+              <a href="#menu" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Menu Mingguan
+              </a>
+              <a href="#cara-kerja" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Cara Kerja
+              </a>
+              <Link to="/katalog" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Katalog Lengkap
+              </Link>
+              <Link to="/ai-planner" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                AI Smart Planner
+              </Link>
+              <Link to="/pricing" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Paket &amp; Harga
+              </Link>
+            </>
+          ) : (
+            <>
+              <Link to="/" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Beranda
+              </Link>
+              <Link to="/katalog" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Katalog Hidangan
+              </Link>
+              <Link to="/ai-planner" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                AI Smart Planner
+              </Link>
+              <Link to="/pricing" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Paket &amp; Harga
+              </Link>
+              <Link to="/tracking" onClick={() => setMobileOpen(false)} className="text-sm font-medium min-h-[44px] flex items-center">
+                Lacak Pesanan
+              </Link>
+            </>
+          )}
+
           <div className="pt-3 mt-1 border-t border-[#F5F0E3]/15 flex items-center justify-between gap-3">
             {user ? (
               <>
                 <Link
                   to={user.role === 'SUPER_ADMIN' ? '/admin' : '/dashboard'}
                   onClick={() => setMobileOpen(false)}
-                  className="text-sm font-semibold text-[#C8E29D] py-2"
+                  className="text-sm font-semibold text-[#C8E29D] min-h-[44px] flex items-center"
                 >
                   Dashboard ({user.name.split(' ')[0]})
                 </Link>
@@ -177,7 +253,7 @@ export const EditorialNavbar: React.FC<EditorialNavbarProps> = ({
                     onLogout();
                     setMobileOpen(false);
                   }}
-                  className="text-xs font-semibold text-[#F5B88E] px-3 py-2"
+                  className="text-xs font-semibold text-[#F5B88E] px-3 min-h-[44px]"
                 >
                   Keluar
                 </button>

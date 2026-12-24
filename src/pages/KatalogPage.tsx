@@ -1,336 +1,43 @@
 import React, { useState, useMemo, useEffect } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
-import type { MenuItem, CateringPlan, VendorDetail } from '../types';
+import {
+  ArrowLeft,
+  ArrowRight,
+  Check,
+  MapPin,
+  Plus,
+  Search,
+  ShoppingBag,
+  SlidersHorizontal,
+  Star,
+  Store,
+  UtensilsCrossed,
+  X,
+} from 'lucide-react';
+import type { MenuItem, User, VendorDetail } from '../types';
 import { api } from '../services/api';
+import { EditorialNavbar } from '../components/landing/EditorialNavbar';
+import { EditorialFooter } from '../components/landing/EditorialFooter';
+import { DishQuickViewModal, VendorProfileModal } from '../components/katalog/KatalogModals';
+import { CURATED_KATALOG_DISHES, KATALOG_CATEGORY_TABS } from '../data/katalogData';
+import {
+  CATALOG_AREAS,
+  filterAndSortCatalog,
+  getCategoryPlateBg,
+  mapCateringPlanToCatalogItem,
+  type CatalogAreaId,
+  type CatalogPaxRange,
+  type CatalogSortBy,
+  type ExtendedMenuItem,
+} from '../utils/catalogLogic';
+import { formatRupiah } from '../utils/editorialLogic';
 
-/* ────────────────────────────────────────────
- *  Data Types & Expanded Catalog Menu Items
- * ──────────────────────────────────────────── */
-export interface ExtendedMenuItem extends MenuItem {
-  vendor: string;
-  minPax?: number;
-  badge?: string;
-  packaging?: string;
-  halalCert?: string;
-  leadTime?: string;
-  ingredients?: string[];
-  allergens?: string[];
-  protein?: number;
-  carbs?: number;
-  fat?: number;
-  isHalal?: boolean;
-  noMsg?: boolean;
-  isLowCalorie?: boolean;
-  isVegetarian?: boolean;
-}
-
-const katalogDishes: ExtendedMenuItem[] = [
-  {
-    id: 'kat-1',
-    name: 'Nasi Kotak Nusantara Heritage',
-    category: 'nusantara',
-    description: 'Empal gepuk serundeng empuk gurih, urap sayur bumbu sangrai kelapa sangrai, telur pindang & sambal terasi terasi matang.',
-    price: 38000,
-    rating: 4.8,
-    calories: 620,
-    protein: 34,
-    carbs: 72,
-    fat: 22,
-    image: '/images/katalog-nasikotak.jpg',
-    vendor: 'Dapur Kemang Heritage',
-    packaging: 'Bento Box Daun Pisang Food-Grade Sekat 5',
-    halalCert: 'ID31110000492810922 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Daging Sapi Empal', 'Kelapa Parut Sangrai', 'Bayam', 'Kacang Panjang', 'Tauge', 'Telur Bebek Pindang', 'Sambal Terasi'],
-    allergens: ['Mengandung Terasi'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-2',
-    name: 'Beef Bulgogi Eco-Bento Premium',
-    category: 'bento',
-    description: 'Irisan sirloin Australia gurih manis dengan minyak wijen murni, kimchi fermentasi alami, tamago telur gulung & nasi pulen jepang.',
-    price: 45000,
-    rating: 4.9,
-    calories: 680,
-    protein: 42,
-    carbs: 68,
-    fat: 24,
-    image: '/images/katalog-bulgogi.jpg',
-    vendor: 'Kurnia Boga Mandiri',
-    badge: 'Best Seller',
-    packaging: 'Eco Kraft Sugarcane Bento Box (Biodegradable)',
-    halalCert: 'ID31210000843210823 (MUI Halal Grade A)',
-    leadTime: 'H-3 Jam (Express)',
-    ingredients: ['Sirloin Beef Slice', 'Saus Bulgogi Alami', 'Wijen Panggang', 'Kimchi Sawit', 'Tamagoyaki', 'Beras Japonica'],
-    allergens: ['Wijen', 'Kedelai'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-3',
-    name: 'Prasmanan Liwet Komplit Premium',
-    category: 'nusantara',
-    description: 'Lengkap meja chafing dish pemanas elektrik, taplak batik, dan 2 staf pramusaji terlatih. Nasi liwet teri kasturi, ayam goreng lengkuas, tahu bacem.',
-    price: 65000,
-    rating: 4.9,
-    calories: 740,
-    protein: 45,
-    carbs: 85,
-    fat: 26,
-    image: '/images/katalog-liwet.jpg',
-    vendor: 'Larasati Royal Catering',
-    minPax: 30,
-    packaging: 'Prasmanan Buffet Setup + Utensil Melamin Mewah',
-    halalCert: 'ID31110000213450721 (MUI Halal Grade A)',
-    leadTime: 'H-12 Jam',
-    ingredients: ['Beras Pandan Wangi', 'Teri Medan', 'Ayam Kampung Lengkuas', 'Tahu Tempe Bacem', 'Lalapan Kemangi', 'Sambal Bawang'],
-    allergens: ['Ikan Teri'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-4',
-    name: 'Healthy Quinoa Honey Mustard',
-    category: 'healthy',
-    description: 'Dada ayam sous-vide rendah natrium, quinoa organik Peru, baby romaine segar, edamame renyah & dressing madu lemon segar dingin.',
-    price: 42000,
-    rating: 5.0,
-    calories: 480,
-    protein: 48,
-    carbs: 45,
-    fat: 12,
-    image: '/images/katalog-quinoa.jpg',
-    vendor: 'NutriPlate Kitchen Lab',
-    badge: 'Diet Sehat',
-    packaging: 'Bowl Bowl Compostable Sekat Ganda',
-    halalCert: 'ID31110000994120124 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Dada Ayam Tanpa Lemak Sous-Vide', 'Quinoa Organik', 'Baby Romaine', 'Edamame', 'Tomat Cherry', 'Dressing Madu Lemon'],
-    allergens: ['Bebas Alergen Utama'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: true,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-5',
-    name: 'VIP Salmon Mentai Executive',
-    category: 'bento',
-    description: 'Fresh salmon Norwegia torched mentai tobiko sauce, furikake brown rice, chuka wakame rumput laut & baby corn bakar.',
-    price: 75000,
-    rating: 4.9,
-    calories: 710,
-    protein: 44,
-    carbs: 62,
-    fat: 28,
-    image: '/images/katalog-salmon.jpg',
-    vendor: 'Miyabi Gourmet Curation',
-    badge: 'Menu Eksekutif',
-    packaging: 'Executive Black Bento Matte Finished Box',
-    halalCert: 'ID31110000773910622 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Salmon Norwegia Grade Sashimi', 'Saus Mentai Tobiko Halal', 'Nasi Furikake', 'Chuka Wakame', 'Edamame'],
-    allergens: ['Ikan Laut', 'Telur Ikan (Tobiko)'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-6',
-    name: 'Snack Box Tradisional & Pastry',
-    category: 'snack',
-    description: 'Isi 3 kudapan premium: Risoles Ragout Smoked Beef keju leleh, Fruit Tartlet buah segar kiwi anggur, dan Lemper Ayam Bakar wangi daun.',
-    price: 25000,
-    rating: 4.8,
-    calories: 350,
-    protein: 14,
-    carbs: 46,
-    fat: 15,
-    image: '/images/katalog-snackbox.jpg',
-    vendor: 'Koleksi Manis Nusantara',
-    packaging: 'Paper Box Embossed Gold + Air Mineral Botol',
-    halalCert: 'ID31110000381020421 (MUI Halal Grade A)',
-    leadTime: 'H-3 Jam (Express)',
-    ingredients: ['Risoles Ragout Smoked Beef', 'Fruit Tartlet Buah Segar', 'Lemper Ayam Suwir', 'Air Mineral 330ml'],
-    allergens: ['Gluten (Tepung Terigu)', 'Susu'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-7',
-    name: 'Soto Betawi Susu Daging Sengkel',
-    category: 'nusantara',
-    description: 'Daging sengkel empuk lumer kuah susu murni rempah kapulaga tanpa santan berat, disajikan dengan emping melinjo renyah & sambal rawit hijau.',
-    price: 48000,
-    rating: 4.9,
-    calories: 580,
-    protein: 38,
-    carbs: 52,
-    fat: 22,
-    image: '/images/katalog-soto.jpg',
-    vendor: 'Dapur Bang Ali Asli',
-    badge: 'Khas Nusantara',
-    packaging: 'Thermal Insulated Soup Container Anti-Tumpah',
-    halalCert: 'ID31110000155230920 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Daging Sapi Sengkel', 'Susu Murni Segar', 'Cengkeh', 'Kapulaga', 'Emping Melinjo', 'Acar Mentimun'],
-    allergens: ['Susu Sapi', 'Emping Melinjo'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-8',
-    name: 'Tumpeng Mini Selamatan Kantor',
-    category: 'nusantara',
-    description: 'Nasi kuning pulen wangi kerucut, ayam bakar bumbu rujak manis gurih, abon sapi solo, perkedel kentang lembut, dan serundeng gurih kelapa gonseng.',
-    price: 55000,
-    rating: 4.8,
-    calories: 750,
-    protein: 36,
-    carbs: 92,
-    fat: 25,
-    image: '/images/katalog-tumpeng.jpg',
-    vendor: 'Berkah Rasa Catering',
-    badge: 'Paling Favorit',
-    packaging: 'Mika Tumpeng Dome Transparan Kunci Pita Satin',
-    halalCert: 'ID31110000889020323 (MUI Halal Grade A)',
-    leadTime: 'H-6 Jam',
-    ingredients: ['Beras Kunyit Alami', 'Ayam Bakar Rujak', 'Abon Sapi Murni', 'Perkedel Kentang', 'Kering Tempe Balado'],
-    allergens: ['Alergen Kedelai'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-9',
-    name: 'Sate Ayam Madura Dapur Terbuka (Live Stall)',
-    category: 'live',
-    description: 'Stall live cooking dengan arang kelapa alami higienis. 10 tusuk sate ayam fillet paha lembut bumbu kacang gurih medok, lontong daun & acar.',
-    price: 46000,
-    rating: 4.9,
-    calories: 610,
-    protein: 46,
-    carbs: 48,
-    fat: 22,
-    image: '/images/hero-sate.jpg',
-    vendor: 'Sate Madura Warisan Cak Nur',
-    badge: 'Live Stall',
-    minPax: 40,
-    packaging: 'Live Booth Cooking Setup + Chef Panggangan Profesional',
-    halalCert: 'ID31110000912380523 (MUI Halal Grade A)',
-    leadTime: 'H-12 Jam',
-    ingredients: ['Fillet Paha Ayam Segar', 'Kacang Tanah Sangrai', 'Kecap Manis Fermentasi Alami', 'Lontong Daun Pisang'],
-    allergens: ['Kacang Tanah'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-10',
-    name: 'Rendang Sapi Daging Padang Asli',
-    category: 'nusantara',
-    description: 'Daging sapi has dalam dimasak 8 jam dengan santan kelapa sawit segar dan 16 macam rempah Minang otentik. Nasi kapau & gulai daun singkong.',
-    price: 52000,
-    rating: 5.0,
-    calories: 710,
-    protein: 48,
-    carbs: 70,
-    fat: 28,
-    image: '/images/menu-rendang.jpg',
-    vendor: 'Rumah Makan Minang Saiyo',
-    badge: 'Juara Rasa',
-    packaging: 'Bento Box Daun Pisang Food-Grade Sekat 5',
-    halalCert: 'ID31110000492810922 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Daging Sapi Has Pilihan', 'Santan Kelapa Murni', 'Cabai Merah Keriting', 'Lengkuas', 'Serai', 'Daun Jeruk Purut'],
-    allergens: ['Bebas Alergen Kacang'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-11',
-    name: 'Warm Chicken & Avocado Garden Bowl',
-    category: 'healthy',
-    description: 'Alpukat mentega mentega lumer, grilled chicken breast herb garlic, jagung manis pipil, baby spinach organik & vinagrette balsamic citrus.',
-    price: 49000,
-    rating: 4.8,
-    calories: 420,
-    protein: 41,
-    carbs: 34,
-    fat: 14,
-    image: '/images/menu-chickensalad.jpg',
-    vendor: 'NutriPlate Kitchen Lab',
-    badge: 'Rendah Karbo',
-    packaging: 'Eco Kraft Salad Bowl Anti Rembes',
-    halalCert: 'ID31110000994120124 (MUI Halal Grade A)',
-    leadTime: 'H-4 Jam',
-    ingredients: ['Alpukat Mentega Organik', 'Ayam Panggang Herbal', 'Baby Spinach', 'Jagung Pipil', 'Balsamic Citrus Dressing'],
-    allergens: ['Bebas Alergen Utama'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: true,
-    isVegetarian: false,
-  },
-  {
-    id: 'kat-12',
-    name: 'Vegan Rainbow Plant-Based Protein Bowl',
-    category: 'healthy',
-    description: 'Tempe organik panggang marinate shoyu, tahu sutra crispy, kacang edamame, ubi jalar panggang madu, dan brown rice kaya serat.',
-    price: 36000,
-    rating: 4.9,
-    calories: 450,
-    protein: 32,
-    carbs: 58,
-    fat: 11,
-    image: '/images/hero-salad.jpg',
-    vendor: 'Dharma Green Kitchen',
-    badge: 'Plant-Based',
-    packaging: '100% Recyclable Plant Fiber Bowl',
-    halalCert: 'ID31110000109920124 (MUI Halal Grade A)',
-    leadTime: 'H-3 Jam',
-    ingredients: ['Tempe Non-GMO', 'Tahu Sutra', 'Edamame', 'Ubi Jalar', 'Nasi Merah Organik', 'Saus Tahini Wijen'],
-    allergens: ['Kedelai', 'Wijen'],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: true,
-    isVegetarian: true,
-  },
-];
-
-const quickFilters = [
-  { label: 'Semua Menu', value: 'all', count: 12 },
-  { label: '🍱 Bento Rapat Kantor', value: 'bento', count: 2 },
-  { label: '🍲 Prasmanan & Nusantara', value: 'nusantara', count: 5 },
-  { label: '🥗 Diet & Healthy Kalori Terukur', value: 'healthy', count: 3 },
-  { label: '🥐 Snack Box & Coffee Break', value: 'snack', count: 1 },
-  { label: '🍳 Live Cooking Stall', value: 'live', count: 1 },
-];
-
-const eventCategories = [
-  { id: 'direksi', label: 'Rapat Direksi & Eksekutif', defaultChecked: true },
-  { id: 'townhall', label: 'Townhall & Karyawan Harian', defaultChecked: true },
-  { id: 'seminar', label: 'Seminar & Workshop', defaultChecked: true },
-  { id: 'gathering', label: 'Pesta Perusahaan / Gathering', defaultChecked: true },
-];
+export type { ExtendedMenuItem };
 
 interface KatalogPageProps {
+  user?: User | null;
+  onOpenAuth?: (tab?: 'login' | 'register') => void;
+  onLogout?: () => void;
   onAddToCart: (dish: MenuItem) => void;
   cartItemCount: number;
   cartSubtotal: number;
@@ -338,23 +45,42 @@ interface KatalogPageProps {
 }
 
 export const KatalogPage: React.FC<KatalogPageProps> = ({
+  user = null,
+  onOpenAuth = () => {},
+  onLogout = () => {},
   onAddToCart,
   cartItemCount,
   cartSubtotal,
-  onOpenCart,
+  onOpenCart = () => {},
 }) => {
   const [searchParams] = useSearchParams();
   const urlSearch = searchParams.get('search') || '';
 
-  // Filter States
   const [activeFilter, setActiveFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState(urlSearch);
-  const [selectedArea, setSelectedArea] = useState('jaksel');
-  const [budgetRange, setBudgetRange] = useState(85000);
-  const [selectedPaxRange, setSelectedPaxRange] = useState<'all' | '10-25' | '25-100' | '100+'>('all');
-  const [sortBy, setSortBy] = useState<'relevance' | 'price-asc' | 'price-desc' | 'rating' | 'calories'>('relevance');
+  const [selectedArea, setSelectedArea] = useState<CatalogAreaId>('all');
+  const [budgetRange, setBudgetRange] = useState(150000);
+  const [selectedPaxRange, setSelectedPaxRange] = useState<CatalogPaxRange>('all');
+  const [sortBy, setSortBy] = useState<CatalogSortBy>('relevance');
 
-  // Sync with URL query changes (e.g. from Navbar search)
+  const [filterHalal, setFilterHalal] = useState(true);
+  const [filterNoMsg, setFilterNoMsg] = useState(false);
+  const [filterLowCal, setFilterLowCal] = useState(false);
+  const [filterVegetarian, setFilterVegetarian] = useState(false);
+
+  const [mobileFiltersOpen, setMobileFiltersOpen] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const itemsPerPage = 6;
+  const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
+
+  const [quickViewDish, setQuickViewDish] = useState<ExtendedMenuItem | null>(null);
+  const [modalQty, setModalQty] = useState(1);
+
+  const [apiDishes, setApiDishes] = useState<ExtendedMenuItem[]>([]);
+  const [isLoadingApi, setIsLoadingApi] = useState(false);
+  const [isApiOnline, setIsApiOnline] = useState(false);
+  const [selectedVendorDetail, setSelectedVendorDetail] = useState<VendorDetail | null>(null);
+
   useEffect(() => {
     const q = searchParams.get('search');
     if (q !== null) {
@@ -363,71 +89,19 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
     }
   }, [searchParams]);
 
-  // Diet checkboxes
-  const [filterHalal, setFilterHalal] = useState(true);
-  const [filterNoMsg, setFilterNoMsg] = useState(false);
-  const [filterLowCal, setFilterLowCal] = useState(false);
-  const [filterVegetarian, setFilterVegetarian] = useState(false);
-
-  // Pagination & Visual Feedback
-  const [currentPage, setCurrentPage] = useState(1);
-  const itemsPerPage = 8;
-  const [addedIds, setAddedIds] = useState<Set<string>>(new Set());
-
-  // Quick View Modal
-  const [quickViewDish, setQuickViewDish] = useState<ExtendedMenuItem | null>(null);
-  const [modalQty, setModalQty] = useState(1);
-
-  // Backend API Menus State
-  const [apiDishes, setApiDishes] = useState<ExtendedMenuItem[]>([]);
-  const [isLoadingApi, setIsLoadingApi] = useState(false);
-  const [isApiOnline, setIsApiOnline] = useState(false);
-
-  // Vendor Profile Modal State
-  const [selectedVendorDetail, setSelectedVendorDetail] = useState<VendorDetail | null>(null);
-  const [_isLoadingVendor, setIsLoadingVendor] = useState(false);
-
-  // Helper to map backend CateringPlan into ExtendedMenuItem
-  const mapCateringPlan = (plan: CateringPlan): ExtendedMenuItem => ({
-    id: plan.id,
-    name: plan.nama,
-    category: (plan.kategori?.toLowerCase() || 'nusantara') as any,
-    description: plan.deskripsi || 'Paket katering berkualitas dari mitra dapur terverifikasi FindFood.',
-    price: plan.harga,
-    rating: plan.vendor?.ratingRataRata || 4.9,
-    calories: 620,
-    protein: 36,
-    carbs: 70,
-    fat: 20,
-    image: plan.fotoUrl || '/images/katalog-nasikotak.jpg',
-    vendor: plan.vendor?.namaToko || 'Mitra Katering Dapur',
-    badge: plan.tersedia ? 'Tersedia' : 'Pre-Order',
-    packaging: 'Eco Food-Grade Bento Sekat 5',
-    halalCert: 'Sertifikasi Halal Terverifikasi MUI',
-    leadTime: 'H-3 Jam (Express)',
-    ingredients: plan.tags?.length ? plan.tags : ['Bahan Baku Pilihan Segar', 'Bumbu Rempah Alami'],
-    allergens: [],
-    isHalal: true,
-    noMsg: true,
-    isLowCalorie: false,
-    isVegetarian: plan.tags?.some((t) => t.toLowerCase().includes('veg')) || false,
-  });
-
-  // Fetch real menus from backend
   useEffect(() => {
     let isMounted = true;
     setIsLoadingApi(true);
-    api.getMenus({
-      search: searchQuery || undefined,
-      kategori: activeFilter !== 'all' ? activeFilter : undefined,
-      limit: 50,
-    })
+    api
+      .getMenus({
+        search: searchQuery || undefined,
+        limit: 50,
+      })
       .then((res) => {
         if (!isMounted) return;
         setIsApiOnline(true);
         if (res.data?.menus && res.data.menus.length > 0) {
-          const mapped = res.data.menus.map(mapCateringPlan);
-          setApiDishes(mapped);
+          setApiDishes(res.data.menus.map(mapCateringPlanToCatalogItem));
         } else {
           setApiDishes([]);
         }
@@ -442,84 +116,63 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
     return () => {
       isMounted = false;
     };
-  }, [searchQuery, activeFilter]);
+  }, [searchQuery]);
 
-  // Combined dishes: API dishes prioritized + curated static catalog
   const combinedDishes = useMemo(() => {
     if (apiDishes.length > 0) {
       const apiIds = new Set(apiDishes.map((d) => d.id));
-      const remainingCurated = katalogDishes.filter((d) => !apiIds.has(d.id));
-      return [...apiDishes, ...remainingCurated];
+      const remaining = CURATED_KATALOG_DISHES.filter((d) => !apiIds.has(d.id));
+      return [...apiDishes, ...remaining];
     }
-    return katalogDishes;
+    return CURATED_KATALOG_DISHES;
   }, [apiDishes]);
 
-  // Filter and Sort Logic
-  const filteredDishes = useMemo(() => {
-    return combinedDishes
-      .filter((dish) => {
-        // Quick Category Chip
-        if (activeFilter !== 'all' && dish.category !== activeFilter) {
-          return false;
-        }
+  const filteredDishes = useMemo(
+    () =>
+      filterAndSortCatalog(combinedDishes, {
+        category: activeFilter,
+        area: selectedArea,
+        search: searchQuery,
+        maxBudget: budgetRange,
+        paxRange: selectedPaxRange,
+        filterHalal,
+        filterNoMsg,
+        filterLowCal,
+        filterVegetarian,
+        sortBy,
+      }),
+    [
+      combinedDishes,
+      activeFilter,
+      selectedArea,
+      searchQuery,
+      budgetRange,
+      selectedPaxRange,
+      filterHalal,
+      filterNoMsg,
+      filterLowCal,
+      filterVegetarian,
+      sortBy,
+    ]
+  );
 
-        // Budget Slider
-        if (dish.price > budgetRange) return false;
-
-        // Pax Range
-        if (selectedPaxRange === '10-25' && dish.minPax && dish.minPax > 25) return false;
-        if (selectedPaxRange === '25-100' && dish.minPax && (dish.minPax < 25 || dish.minPax > 100)) return false;
-        if (selectedPaxRange === '100+' && dish.minPax && dish.minPax < 100) return false;
-
-        // Diet filters
-        if (filterHalal && !dish.isHalal) return false;
-        if (filterNoMsg && !dish.noMsg) return false;
-        if (filterLowCal && !dish.isLowCalorie) return false;
-        if (filterVegetarian && !dish.isVegetarian) return false;
-
-        // Search Query
-        if (searchQuery.trim()) {
-          const q = searchQuery.toLowerCase();
-          const matchName = dish.name.toLowerCase().includes(q);
-          const matchVendor = dish.vendor.toLowerCase().includes(q);
-          const matchDesc = dish.description.toLowerCase().includes(q);
-          const matchIng = dish.ingredients?.some((ing) => ing.toLowerCase().includes(q));
-          if (!matchName && !matchVendor && !matchDesc && !matchIng) {
-            return false;
-          }
-        }
-
-        return true;
-      })
-      .sort((a, b) => {
-        if (sortBy === 'price-asc') return a.price - b.price;
-        if (sortBy === 'price-desc') return b.price - a.price;
-        if (sortBy === 'rating') return b.rating - a.rating;
-        if (sortBy === 'calories') return (a.calories || 999) - (b.calories || 999);
-        return 0; // relevance
-      });
-  }, [
-    combinedDishes,
-    activeFilter,
-    budgetRange,
-    selectedPaxRange,
-    filterHalal,
-    filterNoMsg,
-    filterLowCal,
-    filterVegetarian,
-    searchQuery,
-    sortBy,
-  ]);
-
-  // Paginated items
-  const totalPages = Math.ceil(filteredDishes.length / itemsPerPage) || 1;
+  const totalPages = Math.max(1, Math.ceil(filteredDishes.length / itemsPerPage));
+  const safeCurrentPage = Math.min(currentPage, totalPages);
   const paginatedDishes = useMemo(() => {
-    const start = (currentPage - 1) * itemsPerPage;
+    const start = (safeCurrentPage - 1) * itemsPerPage;
     return filteredDishes.slice(start, start + itemsPerPage);
-  }, [filteredDishes, currentPage, itemsPerPage]);
+  }, [filteredDishes, safeCurrentPage, itemsPerPage]);
 
-  const handleAdd = (dish: MenuItem, e?: React.MouseEvent) => {
-    if (e) e.stopPropagation();
+  const activeFilterCount =
+    (activeFilter !== 'all' ? 1 : 0) +
+    (selectedArea !== 'all' ? 1 : 0) +
+    (budgetRange < 150000 ? 1 : 0) +
+    (selectedPaxRange !== 'all' ? 1 : 0) +
+    (filterNoMsg ? 1 : 0) +
+    (filterLowCal ? 1 : 0) +
+    (filterVegetarian ? 1 : 0);
+
+  const handleAdd = (dish: MenuItem) => {
     onAddToCart(dish);
     setAddedIds((prev) => new Set(prev).add(dish.id));
     setTimeout(() => {
@@ -531,48 +184,39 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
     }, 1200);
   };
 
+  const handleAddMultiple = (dish: ExtendedMenuItem, qty: number) => {
+    for (let i = 0; i < qty; i++) {
+      onAddToCart(dish);
+    }
+  };
+
   const handleOpenVendor = async (vendorName: string) => {
-    setIsLoadingVendor(true);
     try {
       const res = await api.getVendors({ search: vendorName, limit: 1 });
       const foundVendor = res.data?.vendors?.[0];
       if (foundVendor) {
         const detailRes = await api.getVendorDetail(foundVendor.id);
         setSelectedVendorDetail(detailRes.data || null);
-      } else {
-        setSelectedVendorDetail({
-          id: 'v_fallback',
-          namaToko: vendorName,
-          alamat: 'Kawasan Bisnis Kemang, Jakarta Selatan',
-          nomorTelepon: '0812-8899-7721',
-          statusVerifikasi: 'APPROVED',
-          ratingRataRata: 4.9,
-          _count: { cateringPlans: 12, reviews: 48, orders: 156 },
-        });
+        return;
       }
     } catch {
-      setSelectedVendorDetail({
-        id: 'v_fallback',
-        namaToko: vendorName,
-        alamat: 'Jakarta Selatan',
-        nomorTelepon: '0812-8899-7721',
-        statusVerifikasi: 'APPROVED',
-        ratingRataRata: 4.9,
-        _count: { cateringPlans: 8, reviews: 32, orders: 120 },
-      });
-    } finally {
-      setIsLoadingVendor(false);
+      // Fallback to curated vendor info
     }
-  };
-
-  const handleOpenDetail = (dish: ExtendedMenuItem) => {
-    setQuickViewDish(dish);
-    setModalQty(1);
+    const matchingDish = combinedDishes.find((d) => d.vendor === vendorName);
+    setSelectedVendorDetail({
+      id: 'v_fallback',
+      namaToko: vendorName,
+      alamat: matchingDish?.vendorAddress || 'Area Jabodetabek',
+      nomorTelepon: null,
+      statusVerifikasi: 'APPROVED',
+      ratingRataRata: matchingDish?.rating || 4.8,
+    });
   };
 
   const handleResetFilters = () => {
     setActiveFilter('all');
     setSearchQuery('');
+    setSelectedArea('all');
     setBudgetRange(150000);
     setSelectedPaxRange('all');
     setSortBy('relevance');
@@ -583,102 +227,244 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
     setCurrentPage(1);
   };
 
+  const renderFilterControls = () => (
+    <div className="space-y-6">
+      <div className="flex items-center justify-between pb-3 border-b border-[#152D18]/12">
+        <span className="ed-font-display font-bold text-lg text-[#152D18]">Filter Menu</span>
+        <button
+          type="button"
+          onClick={handleResetFilters}
+          className="text-[13px] font-bold text-[#C83814] underline ed-focus-dark"
+        >
+          Reset
+        </button>
+      </div>
+
+      {/* Budget Range */}
+      <div className="space-y-2.5">
+        <div className="flex items-center justify-between text-[13px]">
+          <label htmlFor="katalog-budget-slider" className="font-bold text-[#152D18]">
+            Maksimal per porsi
+          </label>
+          <span className="font-bold text-[#152D18] bg-[#C8E29D] px-2.5 py-0.5 rounded-full ed-tabular">
+            {formatRupiah(budgetRange)}
+          </span>
+        </div>
+        <input
+          id="katalog-budget-slider"
+          type="range"
+          min={25000}
+          max={150000}
+          step={5000}
+          value={budgetRange}
+          onChange={(e) => {
+            setBudgetRange(Number(e.target.value));
+            setCurrentPage(1);
+          }}
+          className="w-full accent-[#152D18] h-2 bg-[#F5F0E3] rounded-full ed-focus-dark"
+        />
+        <div className="flex justify-between text-[12px] text-[#465445] ed-tabular">
+          <span>Rp 25.000</span>
+          <span>Rp 150.000</span>
+        </div>
+      </div>
+
+      {/* Minimum Pax */}
+      <div className="space-y-2.5 pt-4 border-t border-[#152D18]/12">
+        <span className="text-[13px] font-bold text-[#152D18] block">Kapasitas Pesanan (Pax)</span>
+        <div className="grid grid-cols-2 gap-2">
+          {(
+            [
+              { id: 'all', label: 'Semua' },
+              { id: '10-25', label: '10 - 25' },
+              { id: '25-100', label: '25 - 100' },
+              { id: '100+', label: '100+' },
+            ] as ReadonlyArray<{ id: CatalogPaxRange; label: string }>
+          ).map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              aria-pressed={selectedPaxRange === item.id}
+              onClick={() => {
+                setSelectedPaxRange(item.id);
+                setCurrentPage(1);
+              }}
+              className={`min-h-[40px] rounded-[12px] text-[13px] font-semibold transition-colors ed-focus-dark ${
+                selectedPaxRange === item.id
+                  ? 'bg-[#152D18] text-[#FAF6EC]'
+                  : 'bg-[#F5F0E3] text-[#152D18] hover:bg-[#C8E29D]/50'
+              }`}
+            >
+              {item.label}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Diet & Standards (All wired to real state) */}
+      <div className="space-y-2.5 pt-4 border-t border-[#152D18]/12">
+        <span className="text-[13px] font-bold text-[#152D18] block">Preferensi &amp; Standar</span>
+        <div className="space-y-2.5 text-[13px] text-[#152D18]">
+          <label className="flex items-center gap-2.5 min-h-[36px]">
+            <input
+              type="checkbox"
+              checked={filterHalal}
+              onChange={(e) => {
+                setFilterHalal(e.target.checked);
+                setCurrentPage(1);
+              }}
+              className="w-4 h-4 accent-[#152D18] rounded ed-focus-dark"
+            />
+            <span>Halal</span>
+          </label>
+          <label className="flex items-center gap-2.5 min-h-[36px]">
+            <input
+              type="checkbox"
+              checked={filterNoMsg}
+              onChange={(e) => {
+                setFilterNoMsg(e.target.checked);
+                setCurrentPage(1);
+              }}
+              className="w-4 h-4 accent-[#152D18] rounded ed-focus-dark"
+            />
+            <span>Tanpa MSG sintetis</span>
+          </label>
+          <label className="flex items-center gap-2.5 min-h-[36px]">
+            <input
+              type="checkbox"
+              checked={filterLowCal}
+              onChange={(e) => {
+                setFilterLowCal(e.target.checked);
+                setCurrentPage(1);
+              }}
+              className="w-4 h-4 accent-[#152D18] rounded ed-focus-dark"
+            />
+            <span>Rendah kalori (&lt;500 kkal)</span>
+          </label>
+          <label className="flex items-center gap-2.5 min-h-[36px]">
+            <input
+              type="checkbox"
+              checked={filterVegetarian}
+              onChange={(e) => {
+                setFilterVegetarian(e.target.checked);
+                setCurrentPage(1);
+              }}
+              className="w-4 h-4 accent-[#152D18] rounded ed-focus-dark"
+            />
+            <span>Plant-based &amp; vegetarian</span>
+          </label>
+        </div>
+      </div>
+    </div>
+  );
+
   return (
-    <div className="flex flex-col w-full">
-      {/* ───────────────────────────────────────────────────────────
-       *  1. Top Search & Quick Category Strip
-       * ─────────────────────────────────────────────────────────── */}
-      <section className="w-full bg-white py-8 border-b border-[#eaeef5]/80 shadow-[0_1px_6px_rgba(0,0,0,0.02)]">
-        <div className="max-w-7xl mx-auto px-6 lg:px-12 flex flex-col gap-6">
-          
-          {/* Headline & Subtitle */}
-          <div className="max-w-3xl flex flex-col gap-2">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#82c46c]/20 text-[#125104] w-fit">
-              <span className="material-symbols-outlined text-[16px]">verified</span>
-              <span className="text-xs font-semibold">100% Terverifikasi Halal &amp; Higiene Uji Lab Dapur</span>
+    <div className="w-full max-w-[1600px] mx-auto px-[10px] sm:px-[14px] py-[14px] flex flex-col gap-[14px]">
+      {/* BLOCK 1: SAGE OPENING WORKSPACE BAR + EMBEDDED NAVBAR */}
+      <section className="w-full rounded-[24px] sm:rounded-[28px] bg-[#C8E29D] text-[#152D18] overflow-hidden">
+        <EditorialNavbar
+          variant="page"
+          user={user}
+          cartCount={cartItemCount}
+          textColor="#152D18"
+          onOpenAuth={onOpenAuth}
+          onOpenCart={onOpenCart}
+          onLogout={onLogout}
+        />
+
+        <div className="px-5 sm:px-8 lg:px-10 pb-8 pt-2 space-y-6">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
+            <div className="max-w-2xl">
+              <h1 className="ed-font-display font-black text-[clamp(2.25rem,4.5vw,3.75rem)] leading-[0.98] tracking-[-0.03em] text-[#152D18]">
+                Katalog Hidangan.
+              </h1>
+              <p className="mt-2.5 text-sm text-[#1F3B22] max-w-xl leading-relaxed">
+                Cari paket bento rapat, prasmanan, menu sehat, hingga snack box sesuai anggaran dan area acara Anda.
+              </p>
             </div>
-            <h1 className="text-3xl sm:text-4xl font-extrabold text-[#171c21] tracking-tight">
-              Katalog Hidangan &amp; Menu Katering Nusantara
-            </h1>
-            <p className="text-sm text-[#41493c] leading-relaxed">
-              Eksplorasi pilihan paket bento rapat, prasmanan acara, snack box, dan hidangan sehat dari vendor katering berlisensi se-Jabodetabek dengan jaminan tepat waktu SajiEscrow™.
-            </p>
+            <div className="self-start md:self-auto px-4 py-2 rounded-full bg-[#152D18] text-[#F5F0E3] text-[13px] font-bold ed-tabular">
+              {filteredDishes.length} menu siap dipesan
+            </div>
           </div>
 
-          {/* Search & Location Bar */}
-          <div className="bg-[#f0f4fb] rounded-2xl lg:rounded-full p-2 flex flex-col lg:flex-row items-center justify-between gap-3 shadow-sm border border-[#dee3ea]/60">
-            {/* Search Keyword */}
-            <div className="flex items-center gap-3 w-full lg:w-5/12 px-4 py-2">
-              <span className="material-symbols-outlined text-[#5b5f63] text-[22px]">search</span>
+          {/* Search & Real Delivery Area Bar */}
+          <div className="bg-[#FBF8F1] rounded-[20px] lg:rounded-full p-2 flex flex-col lg:flex-row items-stretch lg:items-center gap-2 border border-[#152D18]/15">
+            <div className="flex items-center gap-2.5 flex-1 px-3 py-1.5">
+              <Search className="w-4 h-4 text-[#465445] shrink-0" aria-hidden="true" />
+              <label htmlFor="katalog-search-input" className="sr-only">
+                Cari menu atau nama dapur
+              </label>
               <input
-                className="w-full bg-transparent text-sm text-[#171c21] placeholder:text-[#5b5f63] outline-none"
-                placeholder="Cari menu, lauk, nama vendor (misal: Bento, Bulgogi, Liwet)..."
+                id="katalog-search-input"
                 type="text"
                 value={searchQuery}
                 onChange={(e) => {
                   setSearchQuery(e.target.value);
                   setCurrentPage(1);
                 }}
+                placeholder="Cari nasi liwet, bulgogi, rendang, nama dapur..."
+                className="w-full bg-transparent text-sm text-[#152D18] placeholder:text-[#465445] outline-none ed-focus-dark"
               />
               {searchQuery && (
                 <button
                   type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="text-xs text-[#5b5f63] hover:text-black font-bold p-1"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setCurrentPage(1);
+                  }}
+                  aria-label="Hapus kata pencarian"
+                  className="w-9 h-9 rounded-full flex items-center justify-center text-[#465445] hover:text-[#152D18] ed-focus-dark"
                 >
-                  ✕
+                  <X className="w-4 h-4" aria-hidden="true" />
                 </button>
               )}
             </div>
 
-            <div className="hidden lg:block w-px h-8 bg-[#dee3ea]"></div>
+            <div className="hidden lg:block w-px h-7 bg-[#152D18]/15" />
 
-            {/* Location Dropdown */}
-            <div className="flex items-center gap-3 w-full lg:w-4/12 px-4 py-2">
-              <span className="material-symbols-outlined text-[#2e6b1f] text-[22px]">location_on</span>
-              <div className="flex flex-col flex-1 min-w-0">
-                <span className="text-[10px] font-bold text-[#5b5f63] uppercase tracking-wider">
-                  Area Pengiriman Acara
-                </span>
-                <select
-                  value={selectedArea}
-                  onChange={(e) => setSelectedArea(e.target.value)}
-                  className="bg-transparent text-xs sm:text-sm font-semibold text-[#171c21] outline-none cursor-pointer"
-                >
-                  <option value="jaksel">Jakarta Selatan (SCBD, Sudirman, Kuningan, Cilandak)</option>
-                  <option value="jakpus">Jakarta Pusat (Thamrin, Menteng, Monas)</option>
-                  <option value="jakbar">Jakarta Barat (Puri Indah, Kebon Jeruk, Tomang)</option>
-                  <option value="bsd">Tangerang &amp; BSD City (Gading Serpong, Karawaci)</option>
-                  <option value="bekasi">Bekasi &amp; Sekitarnya (Summarecon, Harapan Indah)</option>
-                </select>
-              </div>
-            </div>
-
-            {/* Find / Results Indicator */}
-            <div className="w-full lg:w-auto px-6 py-3 rounded-full bg-[#2c3136] text-white text-xs font-semibold flex items-center justify-center gap-2">
-              <span>{filteredDishes.length} Menu Siap Pesan</span>
-              <span className="material-symbols-outlined text-[16px] text-[#94d87d]">restaurant</span>
+            <div className="flex items-center gap-2.5 lg:w-[340px] px-3 py-1.5">
+              <MapPin className="w-4 h-4 text-[#152D18] shrink-0" aria-hidden="true" />
+              <label htmlFor="katalog-area-select" className="sr-only">
+                Filter area pengiriman
+              </label>
+              <select
+                id="katalog-area-select"
+                value={selectedArea}
+                onChange={(e) => {
+                  setSelectedArea(e.target.value as CatalogAreaId);
+                  setCurrentPage(1);
+                }}
+                className="w-full bg-transparent text-[13px] font-semibold text-[#152D18] outline-none ed-focus-dark"
+              >
+                {CATALOG_AREAS.map((a) => (
+                  <option key={a.id} value={a.id}>
+                    {a.label}
+                  </option>
+                ))}
+              </select>
             </div>
           </div>
 
-          {/* Quick Filter Chips */}
-          <div className="flex items-center gap-2 overflow-x-auto pb-1 scrollbar-none">
-            {quickFilters.map((f) => {
-              const isSelected = activeFilter === f.value;
+          {/* Category Segmented Pills */}
+          <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter kategori menu">
+            {KATALOG_CATEGORY_TABS.map((tab) => {
+              const active = activeFilter === tab.value;
               return (
                 <button
-                  key={f.value}
+                  key={tab.value}
+                  type="button"
+                  aria-pressed={active}
                   onClick={() => {
-                    setActiveFilter(f.value);
+                    setActiveFilter(tab.value);
                     setCurrentPage(1);
                   }}
-                  className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap shadow-sm transition-all duration-200 flex items-center gap-1.5 ${
-                    isSelected
-                      ? 'bg-[#2c3136] text-white ring-2 ring-[#2c3136]'
-                      : 'bg-[#f0f4fb] text-[#171c21] hover:bg-[#82c46c]/30 hover:text-[#125104]'
+                  className={`min-h-[44px] px-4 rounded-full text-[13px] font-semibold transition-colors ed-focus-dark ${
+                    active
+                      ? 'bg-[#152D18] text-[#FAF6EC]'
+                      : 'bg-[#FBF8F1] text-[#152D18] hover:bg-[#F5F0E3]'
                   }`}
                 >
-                  <span>{f.label}</span>
+                  {tab.label}
                 </button>
               );
             })}
@@ -686,668 +472,363 @@ export const KatalogPage: React.FC<KatalogPageProps> = ({
         </div>
       </section>
 
-      {/* ───────────────────────────────────────────────────────────
-       *  2. Main Content: Left Filter Sidebar + Right Catalog Grid
-       * ─────────────────────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 lg:px-12 py-10 w-full">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-          
-          {/* LEFT SIDEBAR: Smart Filter */}
-          <aside className="lg:col-span-3 bg-white p-6 rounded-2xl shadow-sm border border-[#dee3ea]/60 flex flex-col gap-6 sticky top-28">
-            <div className="flex items-center justify-between pb-3 border-b border-[#eaeef5]">
-              <div className="flex items-center gap-2">
-                <span className="material-symbols-outlined text-[#2e6b1f] text-[20px]">tune</span>
-                <span className="text-base font-bold text-[#171c21]">Filter Pintar</span>
-              </div>
-              <button
-                type="button"
-                onClick={handleResetFilters}
-                className="text-xs font-bold text-[#2e6b1f] hover:underline"
+      {/* BLOCK 2: WARM CREAM FILTER + BOCADO COLOR-BACKED DISH GRID */}
+      <section className="w-full rounded-[24px] sm:rounded-[28px] bg-[#F5F0E3] text-[#152D18] p-5 sm:p-8 lg:p-10">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-7 items-start">
+          {/* Mobile Filter Toggle */}
+          <div className="lg:hidden flex items-center justify-between gap-3">
+            <button
+              type="button"
+              onClick={() => setMobileFiltersOpen((prev) => !prev)}
+              aria-expanded={mobileFiltersOpen}
+              className="min-h-[44px] px-4 rounded-full bg-[#FBF8F1] border border-[#152D18]/16 text-[13px] font-bold text-[#152D18] inline-flex items-center gap-2 ed-focus-dark"
+            >
+              <SlidersHorizontal className="w-4 h-4" aria-hidden="true" />
+              <span>Filter ({activeFilterCount})</span>
+            </button>
+            <div className="flex items-center gap-2">
+              <label htmlFor="katalog-sort-mobile" className="sr-only">
+                Urutkan menu
+              </label>
+              <select
+                id="katalog-sort-mobile"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value as CatalogSortBy)}
+                className="min-h-[44px] px-3.5 rounded-full bg-[#FBF8F1] border border-[#152D18]/16 text-[13px] font-semibold text-[#152D18] ed-focus-dark"
               >
-                Reset Semua
-              </button>
+                <option value="relevance">Paling Relevan</option>
+                <option value="price-asc">Harga Terendah</option>
+                <option value="price-desc">Harga Tertinggi</option>
+                <option value="rating">Rating Tertinggi</option>
+                <option value="calories">Kalori Terendah</option>
+              </select>
             </div>
+          </div>
 
-            {/* Budget Slider */}
-            <div className="flex flex-col gap-2.5">
-              <div className="flex justify-between items-center">
-                <span className="text-xs font-bold text-[#171c21]">Maksimal Anggaran</span>
-                <span className="text-xs font-bold text-[#2e6b1f] bg-[#82c46c]/20 px-2 py-0.5 rounded-full">
-                  ≤ Rp {Math.round(budgetRange / 1000)}k / pax
-                </span>
-              </div>
-              <input
-                className="w-full accent-[#2e6b1f] cursor-pointer h-2 bg-[#eaeef5] rounded-full"
-                max={150000}
-                min={25000}
-                step={5000}
-                type="range"
-                value={budgetRange}
-                onChange={(e) => {
-                  setBudgetRange(Number(e.target.value));
-                  setCurrentPage(1);
-                }}
-              />
-              <div className="flex justify-between text-[11px] text-[#5b5f63]">
-                <span>Rp 25.000</span>
-                <span>Rp 150.000+</span>
-              </div>
+          {mobileFiltersOpen && (
+            <div className="lg:hidden bg-[#FBF8F1] rounded-[20px] p-5 border border-[#152D18]/14">
+              {renderFilterControls()}
             </div>
+          )}
 
-            {/* Minimum Pesanan (Pax) */}
-            <div className="flex flex-col gap-2 pt-2 border-t border-[#eaeef5]">
-              <span className="text-xs font-bold text-[#171c21]">Kapasitas Pesanan (Pax)</span>
-              <div className="grid grid-cols-4 gap-1.5 text-[11px] font-semibold">
-                {[
-                  { id: 'all', label: 'Semua' },
-                  { id: '10-25', label: '10-25' },
-                  { id: '25-100', label: '25-100' },
-                  { id: '100+', label: '100+' },
-                ].map((item) => (
-                  <button
-                    key={item.id}
-                    onClick={() => {
-                      setSelectedPaxRange(item.id as any);
-                      setCurrentPage(1);
-                    }}
-                    className={`py-1.5 rounded-lg text-center transition-all ${
-                      selectedPaxRange === item.id
-                        ? 'bg-[#82c46c] text-[#125104] font-bold shadow-sm'
-                        : 'bg-[#f0f4fb] text-[#41493c] hover:bg-[#eaeef5]'
-                    }`}
-                  >
-                    {item.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Kategori Acara */}
-            <div className="flex flex-col gap-2.5 pt-2 border-t border-[#eaeef5]">
-              <span className="text-xs font-bold text-[#171c21]">Kategori Acara</span>
-              <div className="space-y-2">
-                {eventCategories.map((cat) => (
-                  <label key={cat.id} className="flex items-center gap-2 cursor-pointer text-xs text-[#41493c] hover:text-[#171c21]">
-                    <input
-                      defaultChecked={cat.defaultChecked}
-                      className="w-4 h-4 rounded text-[#2e6b1f] accent-[#2e6b1f]"
-                      type="checkbox"
-                    />
-                    <span>{cat.label}</span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Standar & Diet Khusus */}
-            <div className="flex flex-col gap-2.5 pt-2 border-t border-[#eaeef5]">
-              <span className="text-xs font-bold text-[#171c21]">Standar Mutu &amp; Diet</span>
-              <div className="space-y-2 text-xs">
-                <label className="flex items-center gap-2 cursor-pointer text-[#41493c] hover:text-[#171c21]">
-                  <input
-                    checked={filterHalal}
-                    onChange={(e) => setFilterHalal(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#2e6b1f] accent-[#2e6b1f]"
-                    type="checkbox"
-                  />
-                  <span>Halal MUI Grade A (100%)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-[#41493c] hover:text-[#171c21]">
-                  <input
-                    checked={filterNoMsg}
-                    onChange={(e) => setFilterNoMsg(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#2e6b1f] accent-[#2e6b1f]"
-                    type="checkbox"
-                  />
-                  <span>Tanpa MSG Sintetis</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-[#41493c] hover:text-[#171c21]">
-                  <input
-                    checked={filterLowCal}
-                    onChange={(e) => setFilterLowCal(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#2e6b1f] accent-[#2e6b1f]"
-                    type="checkbox"
-                  />
-                  <span>Rendah Kalori (&lt;500 Kcal)</span>
-                </label>
-                <label className="flex items-center gap-2 cursor-pointer text-[#41493c] hover:text-[#171c21]">
-                  <input
-                    checked={filterVegetarian}
-                    onChange={(e) => setFilterVegetarian(e.target.checked)}
-                    className="w-4 h-4 rounded text-[#2e6b1f] accent-[#2e6b1f]"
-                    type="checkbox"
-                  />
-                  <span>Plant-Based &amp; Vegetarian</span>
-                </label>
-              </div>
-            </div>
-
-            {/* Pengiriman Kilat Callout */}
-            <div className="p-3 bg-[#f0f4fb] rounded-xl flex items-center gap-3 border border-[#dee3ea]/60">
-              <div className="w-8 h-8 rounded-full bg-[#82c46c]/30 text-[#2e6b1f] flex items-center justify-center shrink-0">
-                <span className="material-symbols-outlined text-[18px]">bolt</span>
-              </div>
-              <div className="flex flex-col">
-                <span className="text-xs font-bold text-[#171c21]">Express H-3 Jam</span>
-                <span className="text-[10px] text-[#5b5f63]">Dapur siap kirim kilat untuk rapat mendadak</span>
-              </div>
-            </div>
-
-            {/* Support Callout */}
-            <div className="p-4 rounded-xl bg-[#82c46c]/10 border border-[#82c46c]/30 flex flex-col gap-2">
-              <div className="flex items-center gap-2 text-[#171c21]">
-                <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">support_agent</span>
-                <span className="text-xs font-bold">Butuh Rekomendasi Menu?</span>
-              </div>
-              <p className="text-[11px] text-[#41493c]">
-                Tim Food Sommelier Saji.AI siap membantu kurasi susunan menu acara 200+ pax secara cuma-cuma.
-              </p>
-              <a
-                href="https://wa.me/6281192887254"
-                target="_blank"
-                rel="noreferrer"
-                className="mt-1 text-xs font-bold text-[#2e6b1f] hover:underline flex items-center gap-1"
-              >
-                <span>Konsultasi WhatsApp</span>
-                <span className="material-symbols-outlined text-[14px]">arrow_forward</span>
-              </a>
-            </div>
+          {/* Desktop Sidebar Filter */}
+          <aside className="hidden lg:block lg:col-span-3 bg-[#FBF8F1] p-6 rounded-[22px] border border-[#152D18]/14 sticky top-6">
+            {renderFilterControls()}
           </aside>
 
-          {/* RIGHT COLUMN: Catalog Grid & Sort Bar */}
-          <div className="lg:col-span-9 flex flex-col gap-6">
-            
-            {/* Status & Sort Header */}
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 bg-white p-4 rounded-2xl shadow-sm border border-[#dee3ea]/60">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="text-sm font-bold text-[#171c21]">
-                  Menampilkan {filteredDishes.length} Menu Pilihan
+          {/* Right Catalog Area */}
+          <div className="lg:col-span-9 space-y-6">
+            {/* Desktop Status & Sort Bar */}
+            <div className="hidden lg:flex items-center justify-between gap-4 pb-4 border-b border-[#152D18]/12">
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-bold text-[#152D18] ed-tabular">
+                  Menampilkan {filteredDishes.length} menu
                 </span>
-                {isApiOnline && (
-                  <span className="px-2.5 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold border border-[#82c46c]/30 flex items-center gap-1">
-                    <span className="w-1.5 h-1.5 rounded-full bg-[#125104] animate-pulse"></span>
-                    Live DB Terhubung
-                  </span>
-                )}
-                {isLoadingApi && (
-                  <span className="text-xs text-[#5b5f63] animate-pulse">Memuat...</span>
-                )}
+                <span className="text-[13px] text-[#465445]">
+                  {isApiOnline && apiDishes.length > 0 ? 'Sumber: Katalog Live' : 'Sumber: Katalog Kurasi'}
+                </span>
               </div>
 
-              {/* Sort Dropdown */}
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-[#5b5f63]">Urutkan:</span>
+              <div className="flex items-center gap-2.5">
+                <label htmlFor="katalog-sort-desktop" className="text-[13px] text-[#465445] font-medium">
+                  Urutkan:
+                </label>
                 <select
+                  id="katalog-sort-desktop"
                   value={sortBy}
-                  onChange={(e) => setSortBy(e.target.value as any)}
-                  className="bg-[#f0f4fb] px-3 py-1.5 rounded-full text-xs font-semibold text-[#171c21] outline-none cursor-pointer border border-[#dee3ea]/60"
+                  onChange={(e) => setSortBy(e.target.value as CatalogSortBy)}
+                  className="min-h-[42px] px-4 rounded-full bg-[#FBF8F1] border border-[#152D18]/15 text-[13px] font-semibold text-[#152D18] ed-focus-dark"
                 >
-                  <option value="relevance">Paling Relevan &amp; Rating</option>
-                  <option value="price-asc">Harga: Rendah ke Tinggi</option>
-                  <option value="price-desc">Harga: Tinggi ke Rendah</option>
-                  <option value="rating">Rating Tertinggi (★ 5.0)</option>
+                  <option value="relevance">Paling Relevan</option>
+                  <option value="price-asc">Harga Terendah</option>
+                  <option value="price-desc">Harga Tertinggi</option>
+                  <option value="rating">Rating Tertinggi</option>
                   <option value="calories">Kalori Terendah</option>
                 </select>
               </div>
             </div>
 
-            {/* Grid Dishes */}
-            {paginatedDishes.length === 0 ? (
-              <div className="bg-white rounded-2xl p-12 text-center flex flex-col items-center justify-center border border-[#dee3ea]/60">
-                <div className="w-16 h-16 rounded-full bg-[#f0f4fb] flex items-center justify-center text-[#5b5f63] mb-4">
-                  <span className="material-symbols-outlined text-[32px]">no_meals</span>
+            {/* Loading State (R-27) */}
+            {isLoadingApi && (
+              <div className="space-y-4" role="status" aria-live="polite">
+                <p className="text-[13px] font-semibold text-[#465445]">
+                  Memuat menu dari dapur mitra...
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                  {[0, 1, 2].map((idx) => (
+                    <div
+                      key={idx}
+                      className="h-[360px] rounded-[22px] bg-[#FBF8F1] border border-[#152D18]/10 p-5 flex flex-col justify-between"
+                    >
+                      <div className="h-44 rounded-[16px] bg-[#152D18]/8" />
+                      <div className="space-y-2">
+                        <div className="h-4 w-2/3 rounded bg-[#152D18]/10" />
+                        <div className="h-3 w-full rounded bg-[#152D18]/8" />
+                      </div>
+                    </div>
+                  ))}
                 </div>
-                <h3 className="text-lg font-bold text-[#171c21]">Menu Tidak Ditemukan</h3>
-                <p className="text-xs text-[#5b5f63] mt-1 max-w-sm">
-                  Coba longgarkan rentang anggaran atau ganti kata kunci pencarian Anda untuk melihat menu lainnya.
+              </div>
+            )}
+
+            {/* Empty State (R-27) */}
+            {!isLoadingApi && paginatedDishes.length === 0 && (
+              <div className="bg-[#FBF8F1] rounded-[24px] p-10 text-center border border-[#152D18]/14 space-y-3">
+                <div className="w-14 h-14 rounded-full bg-[#F5F0E3] text-[#152D18] flex items-center justify-center mx-auto">
+                  <UtensilsCrossed className="w-6 h-6" aria-hidden="true" />
+                </div>
+                <h2 className="ed-font-display font-bold text-xl text-[#152D18]">
+                  Tidak ada menu yang cocok dengan filter ini
+                </h2>
+                <p className="text-sm text-[#465445] max-w-md mx-auto">
+                  Coba pilih area Semua Area Jabodetabek, naikkan batas harga, atau reset filter diet Anda.
                 </p>
                 <button
                   type="button"
                   onClick={handleResetFilters}
-                  className="mt-4 px-6 py-2.5 rounded-full bg-[#82c46c] text-[#125104] text-xs font-bold shadow hover:opacity-95"
+                  className="mt-2 min-h-[44px] px-6 rounded-full bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC] text-sm font-bold transition-colors"
                 >
-                  Reset Filter
+                  Reset semua filter
                 </button>
               </div>
-            ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-6">
-                {paginatedDishes.map((dish) => (
-                  <div
-                    key={dish.id}
-                    onClick={() => handleOpenDetail(dish)}
-                    className="bg-white rounded-2xl p-5 flex flex-col justify-between shadow-sm hover:shadow-xl hover:-translate-y-1 transition-all duration-300 group relative border border-[#dee3ea]/50 cursor-pointer"
-                  >
-                    {/* Badge */}
-                    {dish.badge && (
-                      <span
-                        className={`absolute top-3 left-3 z-10 px-2.5 py-0.5 rounded-full text-[10px] font-bold shadow-xs ${
-                          dish.badge === 'Best Seller'
-                            ? 'bg-[#2c3136] text-white'
-                            : dish.badge === 'Diet Sehat'
-                            ? 'bg-[#82c46c] text-[#125104]'
-                            : 'bg-[#aff496]/60 text-[#145206]'
-                        }`}
-                      >
-                        {dish.badge}
-                      </span>
-                    )}
+            )}
 
-                    <div className="flex flex-col items-center text-center">
-                      {/* Circular Food Image */}
-                      <div className="w-36 h-36 rounded-full overflow-hidden shadow-md mt-1 mb-4 bg-[#f0f4fb] group-hover:scale-105 transition-transform duration-300 border-4 border-white">
-                        <img
-                          className="w-full h-full object-cover"
-                          src={dish.image}
-                          alt={dish.name}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = '/images/katalog-nasikotak.jpg';
-                          }}
-                        />
-                      </div>
-
-                      {/* Vendor name (Clickable to view Vendor Profile) */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          handleOpenVendor(dish.vendor);
-                        }}
-                        className="text-[10px] font-bold text-[#5b5f63] hover:text-[#2e6b1f] hover:underline uppercase tracking-wider mb-1 line-clamp-1 transition-colors flex items-center gap-1 cursor-pointer"
-                      >
-                        <span className="material-symbols-outlined text-[12px]">storefront</span>
-                        <span>{dish.vendor}</span>
-                      </button>
-
-                      {/* Dish name */}
-                      <h2 className="text-sm font-bold text-[#171c21] leading-snug min-h-[40px] group-hover:text-[#2e6b1f] transition-colors">
-                        {dish.name}
-                      </h2>
-
-                      {/* Rating & Nutri Pill */}
-                      <div className="flex items-center justify-center gap-1.5 my-2.5">
-                        <span className="px-2 py-0.5 rounded-full bg-[#f0f4fb] text-[#171c21] text-[10px] font-semibold flex items-center gap-1">
-                          <span className="text-amber-500 font-bold">★</span> {dish.rating}
-                        </span>
-                        {dish.calories > 0 ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#f0f4fb] text-[#5b5f63] text-[10px] font-semibold">
-                            🔥 {dish.calories} Kcal
-                          </span>
-                        ) : dish.minPax ? (
-                          <span className="px-2 py-0.5 rounded-full bg-[#f0f4fb] text-[#5b5f63] text-[10px] font-semibold">
-                            Min {dish.minPax} Pax
-                          </span>
-                        ) : null}
-                      </div>
-
-                      {/* Description */}
-                      <p className="text-xs text-[#5b5f63] line-clamp-2 mb-3 leading-relaxed">
-                        {dish.description}
-                      </p>
-                    </div>
-
-                    {/* Price & Add Button */}
-                    <div className="pt-3 border-t border-[#eaeef5] flex items-center justify-between mt-auto">
+            {/* Catalog Dish Grid */}
+            {!isLoadingApi && paginatedDishes.length > 0 && (
+              <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 gap-5">
+                {paginatedDishes.map((dish) => {
+                  const isAdded = addedIds.has(dish.id);
+                  return (
+                    <article
+                      key={dish.id}
+                      className="rounded-[22px] bg-[#FBF8F1] border border-[#152D18]/12 overflow-hidden flex flex-col justify-between"
+                    >
                       <div>
-                        <span className="text-[10px] font-semibold text-[#5b5f63] block">
-                          {dish.minPax ? 'Per pax' : 'Mulai dari'}
-                        </span>
-                        <span className="text-base sm:text-lg font-bold text-[#2e6b1f]">
-                          Rp {dish.price.toLocaleString('id-ID')}
-                        </span>
+                        {/* Bocado-style Colored Plate Bay */}
+                        <div
+                          className="h-48 flex items-center justify-center p-4"
+                          style={{ backgroundColor: getCategoryPlateBg(dish.category) }}
+                        >
+                          <img
+                            src={dish.image}
+                            alt={dish.name}
+                            width={144}
+                            height={144}
+                            loading="lazy"
+                            className="w-36 h-36 rounded-full object-cover ed-plate-shadow"
+                            onError={(e) => {
+                              (e.currentTarget as HTMLImageElement).src = '/images/katalog-nasikotak.jpg';
+                            }}
+                          />
+                        </div>
+
+                        <div className="p-5 space-y-2">
+                          <div className="flex items-center justify-between gap-2 text-[13px]">
+                            <button
+                              type="button"
+                              onClick={() => handleOpenVendor(dish.vendor)}
+                              className="inline-flex items-center gap-1.5 text-[#465445] hover:text-[#152D18] font-semibold truncate ed-focus-dark"
+                            >
+                              <Store className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              <span className="truncate">{dish.vendor}</span>
+                            </button>
+                            <span className="inline-flex items-center gap-1 font-bold text-[#152D18] shrink-0 ed-tabular">
+                              <Star className="w-3.5 h-3.5 fill-[#F2992E] text-[#152D18]" aria-hidden="true" />
+                              {dish.rating.toFixed(1)}
+                            </span>
+                          </div>
+
+                          <h2 className="ed-font-display font-bold text-xl leading-snug text-[#152D18]">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setQuickViewDish(dish);
+                                setModalQty(1);
+                              }}
+                              className="text-left hover:underline ed-focus-dark"
+                            >
+                              {dish.name}
+                            </button>
+                          </h2>
+
+                          <p className="text-[13px] text-[#465445] leading-relaxed line-clamp-2">
+                            {dish.description}
+                          </p>
+
+                          <div className="flex items-center gap-3 text-[12px] font-medium text-[#465445] pt-1 ed-tabular">
+                            <span>{dish.calories} kkal</span>
+                            {dish.minPax && (
+                              <>
+                                <span aria-hidden="true">·</span>
+                                <span>Min {dish.minPax} porsi</span>
+                              </>
+                            )}
+                          </div>
+                        </div>
                       </div>
-                      
-                      <button
-                        type="button"
-                        onClick={(e) => handleAdd(dish, e)}
-                        aria-label={`Tambah ${dish.name}`}
-                        className={`w-10 h-10 rounded-full flex items-center justify-center shadow-md active:scale-90 transition-all ${
-                          addedIds.has(dish.id)
-                            ? 'bg-[#2e6b1f] text-white'
-                            : 'bg-[#82c46c] text-[#125104] hover:bg-[#94d87d]'
-                        }`}
-                      >
-                        <span className="material-symbols-outlined text-[20px]">
-                          {addedIds.has(dish.id) ? 'done' : 'add'}
-                        </span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
+
+                      <div className="px-5 pb-5 pt-3 border-t border-[#152D18]/10 flex items-center justify-between gap-3">
+                        <div className="ed-tabular">
+                          <span className="block text-[12px] text-[#465445]">Per porsi</span>
+                          <span className="font-bold text-base text-[#152D18]">
+                            {formatRupiah(dish.price)}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-2">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setQuickViewDish(dish);
+                              setModalQty(1);
+                            }}
+                            className="min-h-[44px] px-3.5 rounded-full bg-[#F5F0E3] hover:bg-[#C8E29D]/50 text-[#152D18] text-[13px] font-semibold transition-colors ed-focus-dark"
+                          >
+                            Detail
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleAdd(dish)}
+                            aria-label={`Tambah ${dish.name} ke keranjang`}
+                            className={`w-11 h-11 rounded-full flex items-center justify-center transition-colors ${
+                              isAdded
+                                ? 'bg-[#2D7A47] text-[#FAF6EC]'
+                                : 'bg-[#152D18] hover:bg-[#1E3C22] text-[#FAF6EC]'
+                            }`}
+                          >
+                            {isAdded ? (
+                              <Check className="w-5 h-5" aria-hidden="true" />
+                            ) : (
+                              <Plus className="w-5 h-5" aria-hidden="true" />
+                            )}
+                          </button>
+                        </div>
+                      </div>
+                    </article>
+                  );
+                })}
               </div>
             )}
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="mt-6 flex items-center justify-center gap-2">
+              <nav aria-label="Navigasi halaman katalog" className="pt-4 flex items-center justify-center gap-2">
                 <button
                   type="button"
-                  disabled={currentPage === 1}
+                  disabled={safeCurrentPage === 1}
                   onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
-                  aria-label="Halaman Sebelumnya"
-                  className="w-9 h-9 rounded-full bg-white text-[#171c21] flex items-center justify-center hover:bg-[#eaeef5] disabled:opacity-30 disabled:pointer-events-none shadow-sm border border-[#dee3ea]"
+                  aria-label="Halaman sebelumnya"
+                  className="w-11 h-11 rounded-full bg-[#FBF8F1] text-[#152D18] border border-[#152D18]/15 flex items-center justify-center disabled:opacity-40 ed-focus-dark"
                 >
-                  <span className="material-symbols-outlined text-[18px]">arrow_back</span>
+                  <ArrowLeft className="w-4 h-4" aria-hidden="true" />
                 </button>
-
-                {Array.from({ length: totalPages }).map((_, i) => {
-                  const pNum = i + 1;
+                {Array.from({ length: totalPages }).map((_, idx) => {
+                  const num = idx + 1;
+                  const active = safeCurrentPage === num;
                   return (
                     <button
-                      key={pNum}
+                      key={num}
                       type="button"
-                      onClick={() => setCurrentPage(pNum)}
-                      className={`w-9 h-9 rounded-full text-xs font-bold transition-all shadow-sm ${
-                        currentPage === pNum
-                          ? 'bg-[#2c3136] text-white'
-                          : 'bg-white text-[#171c21] hover:bg-[#eaeef5] border border-[#dee3ea]'
+                      aria-current={active ? 'page' : undefined}
+                      onClick={() => setCurrentPage(num)}
+                      className={`w-11 h-11 rounded-full text-[13px] font-bold ed-tabular transition-colors ed-focus-dark ${
+                        active
+                          ? 'bg-[#152D18] text-[#FAF6EC]'
+                          : 'bg-[#FBF8F1] text-[#152D18] border border-[#152D18]/15 hover:bg-[#C8E29D]/50'
                       }`}
                     >
-                      {pNum}
+                      {num}
                     </button>
                   );
                 })}
-
                 <button
                   type="button"
-                  disabled={currentPage === totalPages}
+                  disabled={safeCurrentPage === totalPages}
                   onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
-                  aria-label="Halaman Berikutnya"
-                  className="w-9 h-9 rounded-full bg-[#82c46c] text-[#125104] flex items-center justify-center hover:bg-[#94d87d] disabled:opacity-30 disabled:pointer-events-none shadow-sm"
+                  aria-label="Halaman berikutnya"
+                  className="w-11 h-11 rounded-full bg-[#FBF8F1] text-[#152D18] border border-[#152D18]/15 flex items-center justify-center disabled:opacity-40 ed-focus-dark"
                 >
-                  <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                  <ArrowRight className="w-4 h-4" aria-hidden="true" />
                 </button>
-              </div>
+              </nav>
             )}
           </div>
         </div>
       </section>
 
-      {/* ───────────────────────────────────────────────────────────
-       *  3. Metric / Trust Proof Panels
-       * ─────────────────────────────────────────────────────────── */}
-      <section className="max-w-7xl mx-auto px-6 lg:px-12 py-8 w-full">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
-          {[
-            { value: '250+', label: 'Dapur Terakreditasi Halal' },
-            { value: '99.4%', label: 'Ketepatan Waktu Kirim SLA' },
-            { value: '140K+', label: 'Porsi Acara Bulanan' },
-            { value: '4.9/5', label: 'Tingkat Kepuasan HR & GA' },
-          ].map((m) => (
-            <div key={m.label} className="bg-[#82c46c]/15 border border-[#82c46c]/25 rounded-2xl p-6 flex flex-col items-center text-center">
-              <span className="text-3xl sm:text-4xl font-extrabold text-[#125104]">{m.value}</span>
-              <span className="text-xs text-[#41493c] font-semibold mt-1">{m.label}</span>
-            </div>
-          ))}
+      {/* BLOCK 3: WARM SAND ESCALATION TO AI PLANNER */}
+      <section className="w-full rounded-[24px] sm:rounded-[28px] bg-[#C9B48B] text-[#152D18] p-6 sm:p-8 lg:p-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
+        <div className="max-w-2xl">
+          <h2 className="ed-font-display font-black text-2xl sm:text-3xl leading-tight text-[#152D18]">
+            Butuh susunan menu khusus untuk 50 hingga 500+ tamu?
+          </h2>
+          <p className="mt-2 text-sm text-[#243925] leading-relaxed">
+            Masukkan jumlah porsi dan pagu anggaran di AI Smart Planner agar sistem menyusun paket menu lengkap siap tender.
+          </p>
         </div>
+        <Link
+          to="/ai-planner"
+          className="min-h-[46px] px-6 rounded-full bg-[#C83814] hover:bg-[#AD2F0F] text-[#FAF6EC] text-sm font-bold transition-colors inline-flex items-center gap-2 shrink-0"
+        >
+          <span>Buka AI Smart Planner</span>
+          <ArrowRight className="w-4 h-4" aria-hidden="true" />
+        </Link>
       </section>
 
-      {/* ───────────────────────────────────────────────────────────
-       *  4. Floating Sticky Cart Bar (Shown when Cart has items)
-       * ─────────────────────────────────────────────────────────── */}
+      {/* STICKY CART BAR */}
       {cartItemCount > 0 && (
-        <div className="sticky bottom-6 z-40 max-w-4xl mx-auto px-4 w-full animate-in slide-in-from-bottom duration-300">
-          <div className="bg-[#2c3136] text-white rounded-3xl p-4 sm:px-6 sm:py-3.5 shadow-2xl flex flex-col sm:flex-row items-center justify-between gap-4 border border-white/10">
-            {/* Cart Meta */}
-            <div className="flex items-center gap-3 w-full sm:w-auto justify-between sm:justify-start">
+        <div className="sticky bottom-4 z-30 max-w-4xl mx-auto w-full px-2">
+          <div className="bg-[#152D18] text-[#F5F0E3] rounded-[24px] px-5 py-3.5 shadow-2xl border border-[#F5F0E3]/20 flex flex-col sm:flex-row items-center justify-between gap-3">
+            <div className="flex items-center gap-3 w-full sm:w-auto">
               <button
                 type="button"
                 onClick={onOpenCart}
-                className="w-12 h-12 rounded-full bg-[#82c46c] text-[#125104] flex items-center justify-center shrink-0 hover:scale-105 transition-transform"
-                title="Buka Keranjang"
+                aria-label="Buka rincian keranjang"
+                className="w-11 h-11 rounded-full bg-[#C8E29D] text-[#152D18] flex items-center justify-center shrink-0"
               >
-                <span className="material-symbols-outlined text-[24px]">shopping_bag</span>
+                <ShoppingBag className="w-5 h-5" aria-hidden="true" />
               </button>
-              <div className="flex flex-col">
-                <div className="flex items-center gap-2">
-                  <span className="text-sm font-bold text-white">Keranjang Acara ({cartItemCount} Menu)</span>
-                  <button
-                    type="button"
-                    onClick={onOpenCart}
-                    className="text-[10px] text-[#94d87d] font-bold hover:underline"
-                  >
-                    Lihat Rincian
-                  </button>
-                </div>
-                <span className="text-xs text-[#dee3ea]">
-                  Est. Pengiriman: Terjadwal Tepat Waktu
-                </span>
+              <div className="ed-tabular">
+                <p className="text-sm font-bold">Keranjang Acara ({cartItemCount} porsi)</p>
+                <p className="text-[13px] text-[#C2D0BD]">Subtotal {formatRupiah(cartSubtotal)}</p>
               </div>
             </div>
 
-            {/* Price Total & Checkout */}
-            <div className="flex items-center gap-4 w-full sm:w-auto justify-between sm:justify-end">
-              <div className="flex flex-col text-right">
-                <span className="text-[10px] font-bold text-[#dee3ea]/70">Subtotal Keranjang</span>
-                <span className="text-lg font-extrabold text-[#94d87d]">
-                  Rp {cartSubtotal.toLocaleString('id-ID')}
-                </span>
-              </div>
+            <div className="flex items-center gap-2.5 w-full sm:w-auto">
+              <button
+                type="button"
+                onClick={onOpenCart}
+                className="flex-1 sm:flex-none min-h-[44px] px-4 rounded-full bg-[#1E3C22] hover:bg-[#2D5E2F] text-[#F5F0E3] text-[13px] font-semibold transition-colors"
+              >
+                Lihat Keranjang
+              </button>
               <Link
                 to="/pricing"
-                className="px-6 py-3 rounded-full bg-[#82c46c] text-[#125104] text-xs sm:text-sm font-bold flex items-center gap-2 hover:bg-[#94d87d] shadow-md active:scale-95 transition-all"
+                className="flex-1 sm:flex-none min-h-[44px] px-5 rounded-full bg-[#C83814] hover:bg-[#AD2F0F] text-[#FAF6EC] text-[13px] font-bold transition-colors inline-flex items-center justify-center gap-1.5"
               >
-                <span>Checkout SajiEscrow™</span>
-                <span className="material-symbols-outlined text-[18px]">arrow_forward</span>
+                <span>Checkout</span>
+                <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
           </div>
-
-          {/* Micro Escrow Pill */}
-          <div className="mt-2 text-center">
-            <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/90 backdrop-blur text-[#41493c] text-[10px] font-bold shadow-xs border border-[#dee3ea]">
-              <span className="material-symbols-outlined text-[#2e6b1f] text-[14px]">shield</span>
-              <span><strong>SajiEscrow™:</strong> Dana hanya diteruskan ke mitra setelah makanan diterima hangat &amp; sesuai pesanan.</span>
-            </div>
-          </div>
         </div>
       )}
 
-      {/* ───────────────────────────────────────────────────────────
-       *  5. Interactive Quick View Dish Modal
-       * ─────────────────────────────────────────────────────────── */}
-      {quickViewDish && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl relative max-h-[90vh] overflow-y-auto border border-[#dee3ea]">
-            
-            {/* Close Button */}
-            <button
-              type="button"
-              onClick={() => setQuickViewDish(null)}
-              className="absolute top-5 right-5 w-9 h-9 rounded-full bg-[#f0f4fb] text-[#41493c] flex items-center justify-center hover:bg-[#dee3ea] transition-colors"
-            >
-              ✕
-            </button>
+      {/* EDITORIAL FOOTER */}
+      <EditorialFooter />
 
-            {/* Modal Content */}
-            <div className="flex flex-col sm:flex-row gap-6 items-center sm:items-start">
-              {/* Dish Photo */}
-              <div className="w-40 h-40 sm:w-48 sm:h-48 rounded-full overflow-hidden shadow-lg shrink-0 border-4 border-[#f0f4fb]">
-                <img
-                  className="w-full h-full object-cover"
-                  src={quickViewDish.image}
-                  alt={quickViewDish.name}
-                />
-              </div>
-
-              {/* Info */}
-              <div className="flex-1 flex flex-col gap-2 text-center sm:text-left">
-                <div className="flex items-center gap-2 justify-center sm:justify-start">
-                  <span className="text-[10px] font-bold text-[#2e6b1f] bg-[#82c46c]/20 px-2.5 py-0.5 rounded-full uppercase tracking-wider">
-                    {quickViewDish.vendor}
-                  </span>
-                  {quickViewDish.badge && (
-                    <span className="text-[10px] font-bold text-white bg-[#2c3136] px-2.5 py-0.5 rounded-full">
-                      {quickViewDish.badge}
-                    </span>
-                  )}
-                </div>
-
-                <h2 className="text-xl font-bold text-[#171c21]">{quickViewDish.name}</h2>
-                <p className="text-xs text-[#5b5f63] leading-relaxed">{quickViewDish.description}</p>
-
-                {/* Macro Nutrition Badges */}
-                <div className="flex flex-wrap items-center gap-2 justify-center sm:justify-start my-2 text-[11px] font-semibold">
-                  <span className="bg-[#f0f4fb] px-2.5 py-1 rounded-lg text-[#171c21]">
-                    🔥 {quickViewDish.calories} Kalori
-                  </span>
-                  {quickViewDish.protein && (
-                    <span className="bg-[#f0f4fb] px-2.5 py-1 rounded-lg text-[#171c21]">
-                      🥩 {quickViewDish.protein}g Protein
-                    </span>
-                  )}
-                  {quickViewDish.carbs && (
-                    <span className="bg-[#f0f4fb] px-2.5 py-1 rounded-lg text-[#171c21]">
-                      🍚 {quickViewDish.carbs}g Karbo
-                    </span>
-                  )}
-                  {quickViewDish.rating && (
-                    <span className="bg-[#f0f4fb] px-2.5 py-1 rounded-lg text-amber-700">
-                      ★ {quickViewDish.rating} / 5.0
-                    </span>
-                  )}
-                </div>
-
-                {/* Standard Badges */}
-                <div className="space-y-1.5 text-xs text-[#41493c] bg-[#f0f4fb] p-3 rounded-xl">
-                  <div className="flex items-center gap-2">
-                    <span className="material-symbols-outlined text-[#2e6b1f] text-[16px]">verified</span>
-                    <span><strong>Sertifikasi:</strong> {quickViewDish.halalCert}</span>
-                  </div>
-                  {quickViewDish.packaging && (
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[#2e6b1f] text-[16px]">takeout_dining</span>
-                      <span><strong>Kemasan:</strong> {quickViewDish.packaging}</span>
-                    </div>
-                  )}
-                  {quickViewDish.leadTime && (
-                    <div className="flex items-center gap-2">
-                      <span className="material-symbols-outlined text-[#2e6b1f] text-[16px]">schedule</span>
-                      <span><strong>Waktu Siap:</strong> {quickViewDish.leadTime}</span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Price and Add Action */}
-                <div className="pt-4 mt-2 flex flex-col sm:flex-row items-center justify-between gap-4 border-t border-[#eaeef5]">
-                  <div>
-                    <span className="text-[10px] text-[#5b5f63] font-semibold block">Harga Satuan</span>
-                    <span className="text-2xl font-bold text-[#2e6b1f]">
-                      Rp {quickViewDish.price.toLocaleString('id-ID')}
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-3">
-                    {/* Stepper */}
-                    <div className="flex items-center bg-[#f0f4fb] rounded-full p-1 border border-[#dee3ea]">
-                      <button
-                        type="button"
-                        onClick={() => setModalQty((q) => Math.max(1, q - 1))}
-                        className="w-8 h-8 rounded-full bg-white flex items-center justify-center font-bold text-xs text-[#171c21] shadow-xs"
-                      >
-                        -
-                      </button>
-                      <span className="px-3 text-xs font-bold text-[#171c21]">{modalQty}</span>
-                      <button
-                        type="button"
-                        onClick={() => setModalQty((q) => q + 1)}
-                        className="w-8 h-8 rounded-full bg-white flex items-center justify-center font-bold text-xs text-[#171c21] shadow-xs"
-                      >
-                        +
-                      </button>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => {
-                        for (let i = 0; i < modalQty; i++) {
-                          handleAdd(quickViewDish);
-                        }
-                        setQuickViewDish(null);
-                      }}
-                      className="px-6 py-3 rounded-full bg-[#82c46c] text-[#125104] font-bold text-xs sm:text-sm hover:bg-[#94d87d] shadow-sm flex items-center gap-1.5 transition-all"
-                    >
-                      <span className="material-symbols-outlined text-[18px]">shopping_bag</span>
-                      <span>Tambah ({modalQty} Porsi)</span>
-                    </button>
-                  </div>
-                </div>
-
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-      {/* Vendor Profile Modal */}
-      {selectedVendorDetail && (
-        <div className="fixed inset-0 z-50 overflow-y-auto bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 animate-in fade-in duration-200">
-          <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl relative border border-[#dee3ea]">
-            <button
-              type="button"
-              onClick={() => setSelectedVendorDetail(null)}
-              className="absolute top-5 right-5 w-8 h-8 rounded-full bg-[#f0f4fb] text-[#5b5f63] hover:text-black flex items-center justify-center font-bold text-sm"
-            >
-              ✕
-            </button>
-
-            <div className="flex items-start gap-4">
-              <div className="w-16 h-16 rounded-2xl bg-[#82c46c]/20 text-[#125104] flex items-center justify-center font-bold text-2xl shrink-0 border border-[#82c46c]/40">
-                <span className="material-symbols-outlined text-[32px]">storefront</span>
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <h3 className="text-lg font-bold text-[#171c21] truncate">
-                    {selectedVendorDetail.namaToko}
-                  </h3>
-                  <span className="px-2 py-0.5 rounded-full bg-[#82c46c]/20 text-[#125104] text-[10px] font-bold shrink-0">
-                    ✓ TERVERIFIKASI
-                  </span>
-                </div>
-                <p className="text-xs text-[#5b5f63] mt-1 flex items-center gap-1">
-                  <span className="material-symbols-outlined text-[14px]">location_on</span>
-                  <span>{selectedVendorDetail.alamat || 'Jakarta Selatan, DKI Jakarta'}</span>
-                </p>
-                <div className="flex items-center gap-3 mt-2 text-xs">
-                  <span className="font-bold text-[#171c21] flex items-center gap-1">
-                    <span className="text-amber-500">★</span> {selectedVendorDetail.ratingRataRata || 4.9} / 5.0
-                  </span>
-                  <span className="text-[#5b5f63]">&bull;</span>
-                  <span className="text-[#5b5f63]">{selectedVendorDetail._count?.orders || 120}+ Pesanan Selesai</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="mt-6 pt-5 border-t border-[#eaeef5] space-y-3">
-              <div className="bg-[#f0f4fb] p-3 rounded-2xl flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-[#41493c]">
-                  <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">verified_user</span>
-                  <span>Jaminan Higienitas &amp; Halal MUI Grade A</span>
-                </div>
-                <span className="font-bold text-[#125104]">100% Aman</span>
-              </div>
-
-              <div className="bg-[#f0f4fb] p-3 rounded-2xl flex items-center justify-between text-xs">
-                <div className="flex items-center gap-2 text-[#41493c]">
-                  <span className="material-symbols-outlined text-[18px] text-[#2e6b1f]">phone</span>
-                  <span>Kontak Dapur / Hotline</span>
-                </div>
-                <span className="font-mono font-bold text-[#171c21]">
-                  {selectedVendorDetail.nomorTelepon || '0812-8899-7721'}
-                </span>
-              </div>
-            </div>
-
-            <div className="mt-6 flex justify-end gap-3">
-              <button
-                type="button"
-                onClick={() => setSelectedVendorDetail(null)}
-                className="w-full py-3 rounded-full bg-[#171c21] text-white text-xs font-bold hover:bg-black transition-colors"
-              >
-                Tutup Profil Dapur
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      {/* MODALS */}
+      <DishQuickViewModal
+        dish={quickViewDish}
+        qty={modalQty}
+        onChangeQty={setModalQty}
+        onClose={() => setQuickViewDish(null)}
+        onAddMultiple={handleAddMultiple}
+      />
+      <VendorProfileModal
+        vendor={selectedVendorDetail}
+        onClose={() => setSelectedVendorDetail(null)}
+      />
     </div>
   );
 };

@@ -476,3 +476,5 @@ export interface CartItem {
   dish: MenuItem;
   quantity: number;
 }
+
+export type { SelectedQuote } from '../utils/plannerPricingLogic';

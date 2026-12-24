@@ -4,10 +4,13 @@
  * Exact tokens from DESIGN.md (Bocado Culinary Editorial Design System)
  * ========================================================================= */
 
-.saji-editorial {
+.saji-editorial,
+.saji-editorial-overlay {
   /* Core Palette */
   --ed-primary: #E64A21;
   --ed-primary-hover: #CC3D17;
+  --ed-cta-aa: #C83814;
+  --ed-cta-aa-hover: #AD2F0F;
   --ed-primary-content: #FAF6EC;
   --ed-secondary: #F2992E;
   --ed-secondary-content: #152D18;
@@ -26,9 +29,11 @@
 
   /* Text & Borders */
   --ed-text-primary: #152D18;
-  --ed-text-secondary: #526050;
+  --ed-text-secondary: #465445;
+  --ed-text-on-sage: #1F3B22;
+  --ed-text-on-sand: #243925;
   --ed-text-on-dark: #F5F0E3;
-  --ed-text-on-dark-muted: #B4C2AF;
+  --ed-text-on-dark-muted: #C2D0BD;
   --ed-border-light: rgba(21, 45, 24, 0.14);
   --ed-border-dark: rgba(245, 240, 227, 0.16);
 
@@ -57,25 +62,28 @@
   /* Motion */
   --ed-ease-editorial: cubic-bezier(0.22, 1, 0.36, 1);
 
-  background-color: var(--ed-canvas-dark);
-  color: var(--ed-text-on-dark);
   font-family: var(--ed-font-sans);
 }
 
-.saji-editorial .ed-font-display {
+.saji-editorial {
+  background-color: var(--ed-canvas-dark);
+  color: var(--ed-text-on-dark);
+}
+
+:is(.saji-editorial, .saji-editorial-overlay) .ed-font-display {
   font-family: var(--ed-font-display);
   font-variation-settings: 'SOFT' 100, 'WONK' 1;
 }
 
-.saji-editorial .ed-font-sans {
+:is(.saji-editorial, .saji-editorial-overlay) .ed-font-sans {
   font-family: var(--ed-font-sans);
 }
 
-.saji-editorial .ed-font-mono {
+:is(.saji-editorial, .saji-editorial-overlay) .ed-font-mono {
   font-family: var(--ed-font-mono);
 }
 
-.saji-editorial .ed-tabular {
+:is(.saji-editorial, .saji-editorial-overlay) .ed-tabular {
   font-variant-numeric: tabular-nums;
 }
 
@@ -95,21 +103,26 @@
   box-shadow: var(--ed-shadow-floating-btn);
 }
 
-.saji-editorial :is(a[href], button:not(:disabled), [role="tab"]) {
+:is(.saji-editorial, .saji-editorial-overlay) :is(a[href], button:not(:disabled), [role="tab"], select, summary, label[for], input[type="checkbox"], input[type="radio"], input[type="range"]) {
   cursor: pointer;
 }
 
-.saji-editorial :is(button:disabled, [aria-disabled="true"]) {
+:is(.saji-editorial, .saji-editorial-overlay) :is(button:disabled, [aria-disabled="true"]) {
   cursor: not-allowed;
 }
 
-.saji-editorial :is(a, button):focus-visible {
+:is(.saji-editorial, .saji-editorial-overlay) :is(a, button, input, select, textarea):focus-visible {
   outline: 2px solid var(--ed-secondary);
   outline-offset: 2px;
 }
 
-.saji-editorial button:not(:disabled):active {
-  transform: scale(0.97);
+:is(.saji-editorial, .saji-editorial-overlay) .ed-focus-dark:focus-visible {
+  outline: 2px solid #152D18;
+  outline-offset: 2px;
+}
+
+:is(.saji-editorial, .saji-editorial-overlay) button:not(:disabled):active {
+  transform: scale(0.98);
 }
 
 /* Marquee seamless track */
@@ -170,5 +183,47 @@
   .saji-editorial .ed-marquee-track,
   .saji-editorial .ed-spin-slow {
     animation: none !important;
+  }
+}
+
+/* Clean print isolation for Proforma Invoice (single-flow static layout, no multi-page repetition) */
+@media print {
+  html,
+  body {
+    background: #FFFFFF !important;
+    color: #152D18 !important;
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  body:has(.ed-proforma-sheet) header,
+  body:has(.ed-proforma-sheet) footer,
+  body:has(.ed-proforma-sheet) section,
+  .ed-no-print {
+    display: none !important;
+  }
+
+  .saji-editorial,
+  .saji-editorial-overlay {
+    position: static !important;
+    background: #FFFFFF !important;
+    min-height: 0 !important;
+    padding: 0 !important;
+    display: block !important;
+  }
+
+  .ed-proforma-sheet {
+    position: static !important;
+    margin: 0 !important;
+    padding: 16px !important;
+    background: #FFFFFF !important;
+    color: #152D18 !important;
+    border: none !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    max-height: none !important;
+    overflow: visible !important;
   }
 }

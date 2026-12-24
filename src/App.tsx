@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { BrowserRouter, Routes, Route, useLocation } from 'react-router-dom';
+import { CheckCircle2 } from 'lucide-react';
+import './styles/editorial.css';
 import { Navbar } from './components/Navbar';
 import { Footer } from './components/Footer';
 import { AuthModal } from './components/AuthModal';
@@ -19,7 +21,9 @@ import {
   setStoredUser,
   saveRegisteredAccount,
 } from './services/api';
-import type { CartItem, MenuItem, User } from './types';
+import type { CartItem, MenuItem, SelectedQuote, User } from './types';
+
+const EDITORIAL_ROUTES = new Set(['/', '/katalog', '/ai-planner', '/pricing']);
 
 /* ───────── Scroll-to-top on route change ───────── */
 const ScrollToTop: React.FC = () => {
@@ -36,12 +40,19 @@ interface AppShellProps {
   totalCartCount: number;
   cartSubtotal: number;
   cartItems: CartItem[];
+  selectedQuote: SelectedQuote | null;
   toastMessage: string | null;
   onOpenAuth: (tab?: 'login' | 'register') => void;
   onLogout: () => void;
   onOpenCart: () => void;
   onAddToCart: (dish: MenuItem) => void;
-  onSelectPlan: (plan: string, price: number) => void;
+  onSelectPlan: (
+    plan: string,
+    price: number,
+    source?: 'planner' | 'subscription',
+    detail?: string
+  ) => void;
+  onClearQuote: () => void;
   onLoginDemo: (role: 'CLIENT' | 'VENDOR' | 'SUPER_ADMIN') => void;
 }
 
@@ -51,37 +62,41 @@ const AppShell: React.FC<AppShellProps> = ({
   totalCartCount,
   cartSubtotal,
   cartItems,
+  selectedQuote,
   toastMessage,
   onOpenAuth,
   onLogout,
   onOpenCart,
   onAddToCart,
   onSelectPlan,
+  onClearQuote,
   onLoginDemo,
 }) => {
   const { pathname } = useLocation();
-  const isLandingRoute = pathname === '/';
+  const isEditorialRoute = EDITORIAL_ROUTES.has(pathname);
 
   return (
     <div
       className={
-        isLandingRoute
-          ? 'min-h-screen bg-[#152D18] text-[#F5F0E3] flex flex-col'
+        isEditorialRoute
+          ? 'saji-editorial min-h-screen bg-[#152D18] text-[#F5F0E3] flex flex-col'
           : 'min-h-screen bg-[#f7f9ff] text-[#171c21] flex flex-col font-sans selection:bg-[#82c46c]/40 selection:text-[#125104]'
       }
     >
       {/* Toast Alert */}
       {toastMessage && (
-        <div className="fixed bottom-6 right-6 z-50 bg-[#152D18] text-[#F5F0E3] px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 border border-[#F5F0E3]/15">
-          <span className="material-symbols-outlined text-[18px] text-[#C8E29D]">
-            check_circle
-          </span>
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-6 right-6 z-50 bg-[#152D18] text-[#F5F0E3] px-5 py-3 rounded-2xl shadow-2xl text-xs sm:text-sm font-semibold flex items-center gap-2.5 border border-[#F5F0E3]/20"
+        >
+          <CheckCircle2 className="w-[18px] h-[18px] text-[#C8E29D] shrink-0" aria-hidden="true" />
           <span>{toastMessage}</span>
         </div>
       )}
 
-      {/* Keep legacy Navbar on all non-landing routes */}
-      {!isLandingRoute && (
+      {/* Keep legacy Navbar strictly for non-editorial operational routes (Phase 1B) */}
+      {!isEditorialRoute && (
         <Navbar
           user={user}
           onOpenAuth={onOpenAuth}
@@ -93,7 +108,7 @@ const AppShell: React.FC<AppShellProps> = ({
       )}
 
       {/* Main Content */}
-      <main className={isLandingRoute ? 'w-full flex-1' : 'w-full pt-20 flex-1'}>
+      <main className={isEditorialRoute ? 'w-full flex-1' : 'w-full pt-20 flex-1'}>
         <Routes>
           <Route
             path="/"
@@ -112,6 +127,9 @@ const AppShell: React.FC<AppShellProps> = ({
             path="/katalog"
             element={
               <KatalogPage
+                user={user}
+                onOpenAuth={onOpenAuth}
+                onLogout={onLogout}
                 onAddToCart={onAddToCart}
                 cartItemCount={totalCartCount}
                 cartSubtotal={cartSubtotal}
@@ -123,16 +141,31 @@ const AppShell: React.FC<AppShellProps> = ({
             path="/pricing"
             element={
               <PricingPage
+                user={user}
+                onOpenAuth={onOpenAuth}
+                onLogout={onLogout}
+                onOpenCart={onOpenCart}
                 onSelectPlan={onSelectPlan}
                 cartSubtotal={cartSubtotal}
                 cartItemCount={totalCartCount}
                 cartItems={cartItems}
+                selectedQuote={selectedQuote}
+                onClearQuote={onClearQuote}
               />
             }
           />
           <Route
             path="/ai-planner"
-            element={<AIPlannerPage user={user} onSelectPlan={onSelectPlan} />}
+            element={
+              <AIPlannerPage
+                user={user}
+                cartCount={totalCartCount}
+                onOpenAuth={onOpenAuth}
+                onOpenCart={onOpenCart}
+                onLogout={onLogout}
+                onSelectPlan={onSelectPlan}
+              />
+            }
           />
           <Route
             path="/dashboard"
@@ -158,8 +191,8 @@ const AppShell: React.FC<AppShellProps> = ({
         </Routes>
       </main>
 
-      {/* Keep legacy Footer on all non-landing routes */}
-      {!isLandingRoute && <Footer />}
+      {/* Keep legacy Footer strictly for non-editorial operational routes (Phase 1B) */}
+      {!isEditorialRoute && <Footer />}
     </div>
   );
 };
@@ -171,6 +204,7 @@ export const App: React.FC = () => {
 
   const [isCartOpen, setIsCartOpen] = useState(false);
   const [cartItems, setCartItems] = useState<CartItem[]>([]);
+  const [selectedQuote, setSelectedQuote] = useState<SelectedQuote | null>(null);
 
   const [backendOnline, setBackendOnline] = useState<boolean>(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
@@ -261,7 +295,7 @@ export const App: React.FC = () => {
       }
       return [...prev, { dish, quantity: 1 }];
     });
-    showToast(`✓ Ditambahkan: ${dish.name}`);
+    showToast(`Ditambahkan: ${dish.name}`);
   };
 
   const handleUpdateQty = (dishId: string, delta: number) => {
@@ -282,9 +316,17 @@ export const App: React.FC = () => {
     setCartItems((prev) => prev.filter((item) => item.dish.id !== dishId));
   };
 
-  const handleSelectPlan = (plan: string, price: number) => {
-    showToast(`Paket ${plan} (Rp ${price.toLocaleString('id-ID')}) siap diproses.`);
-    setIsAuthOpen(true);
+  const handleSelectPlan = (
+    plan: string,
+    price: number,
+    source: 'planner' | 'subscription' = 'subscription',
+    detail?: string
+  ) => {
+    setSelectedQuote({ title: plan, total: price, source, detail });
+    showToast(`Paket ${plan} (Rp ${price.toLocaleString('id-ID')}) siap ditinjau.`);
+    if (!user) {
+      setIsAuthOpen(true);
+    }
   };
 
   const totalCartCount = cartItems.reduce((acc, item) => acc + item.quantity, 0);
@@ -302,12 +344,14 @@ export const App: React.FC = () => {
         totalCartCount={totalCartCount}
         cartSubtotal={cartSubtotal}
         cartItems={cartItems}
+        selectedQuote={selectedQuote}
         toastMessage={toastMessage}
         onOpenAuth={handleOpenAuth}
         onLogout={handleLogout}
         onOpenCart={() => setIsCartOpen(true)}
         onAddToCart={handleAddToCart}
         onSelectPlan={handleSelectPlan}
+        onClearQuote={() => setSelectedQuote(null)}
         onLoginDemo={handleLoginDemo}
       />
 
@@ -316,6 +360,8 @@ export const App: React.FC = () => {
         isOpen={isCartOpen}
         onClose={() => setIsCartOpen(false)}
         items={cartItems}
+        user={user}
+        onOpenAuth={handleOpenAuth}
         onUpdateQty={handleUpdateQty}
         onRemoveItem={handleRemoveItem}
         onClearCart={() => setCartItems([])}
